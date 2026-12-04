@@ -10,7 +10,7 @@ const SAMPLES = 800;
 const TREE_COUNT = 460;
 const ROCK_COUNT = 140;
 const HOUSE_COUNT = 14;
-const CAR_RADIUS = 1.3;
+const CAR_RADIUS = 1.9;
 const EDGE = WORLD / 2 - 8;
 
 function seeded(seed) {
@@ -19,6 +19,57 @@ function seeded(seed) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+// Returns how far the car must move to get out of an obstacle, or null if it is clear.
+// Circles are trees and rocks. Boxes (`hw`, `hd`, `rot`) are houses, matched to their walls.
+function pushOutOfObstacle(obstacle, x, z) {
+  if (!obstacle.hw) {
+    const dx = x - obstacle.x;
+    const dz = z - obstacle.z;
+    const d = Math.hypot(dx, dz);
+    const min = obstacle.r + CAR_RADIUS;
+    if (d >= min || d === 0) return null;
+    return { x: (dx / d) * (min - d), z: (dz / d) * (min - d) };
+  }
+  const cos = Math.cos(obstacle.rot);
+  const sin = Math.sin(obstacle.rot);
+  const wx = x - obstacle.x;
+  const wz = z - obstacle.z;
+  const lx = wx * cos - wz * sin;
+  const lz = wx * sin + wz * cos;
+  const ex = lx - THREE_CLAMP(lx, obstacle.hw);
+  const ez = lz - THREE_CLAMP(lz, obstacle.hd);
+  const d = Math.hypot(ex, ez);
+  let nx;
+  let nz;
+  let depth;
+  if (d > 0) {
+    if (d >= CAR_RADIUS) return null;
+    nx = ex / d;
+    nz = ez / d;
+    depth = CAR_RADIUS - d;
+  } else {
+    // The car centre is inside the box: leave by the nearest wall.
+    const px = obstacle.hw - Math.abs(lx);
+    const pz = obstacle.hd - Math.abs(lz);
+    if (px < pz) {
+      nx = Math.sign(lx) || 1;
+      nz = 0;
+      depth = px + CAR_RADIUS;
+    } else {
+      nx = 0;
+      nz = Math.sign(lz) || 1;
+      depth = pz + CAR_RADIUS;
+    }
+  }
+  const localX = nx * depth;
+  const localZ = nz * depth;
+  return { x: localX * cos + localZ * sin, z: -localX * sin + localZ * cos };
+}
+
+function THREE_CLAMP(value, half) {
+  return Math.min(half, Math.max(-half, value));
 }
 
 export const racer = {
@@ -121,9 +172,9 @@ export const racer = {
     const trunkGeometry = new THREE.CylinderGeometry(0.3, 0.42, 2.4, 6);
     trunkGeometry.translate(0, 1.2, 0);
     const pineGeometry = new THREE.ConeGeometry(2.1, 4.6, 8);
-    pineGeometry.translate(0, 4.3, 0);
+    pineGeometry.translate(0, 2.7, 0);
     const roundGeometry = new THREE.IcosahedronGeometry(2, 1);
-    roundGeometry.translate(0, 3.8, 0);
+    roundGeometry.translate(0, 2.6, 0);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.9 });
     const pineMaterial = new THREE.MeshStandardMaterial({ color: 0x1f5a2b, roughness: 0.8 });
     const roundMaterial = new THREE.MeshStandardMaterial({ color: 0x3d8f35, roughness: 0.8 });
@@ -137,7 +188,7 @@ export const racer = {
       if (!clearOfRoad(x, z, 3.5)) continue;
       const scale = 0.8 + rand() * 0.6;
       trees.push({ x, z, scale, pine: rand() < 0.55, turn: rand() * Math.PI * 2 });
-      obstacles.push({ x, z, r: 1.1 * scale });
+      obstacles.push({ x, z, r: 1.8 * scale });
     }
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, trees.length);
     const pines = new THREE.InstancedMesh(pineGeometry, pineMaterial, trees.filter((t) => t.pine).length);
@@ -194,6 +245,7 @@ export const racer = {
       const z = (rand() - 0.5) * (EDGE * 1.6);
       if (!clearOfRoad(x, z, 9)) continue;
       const house = new THREE.Group();
+      const rot = rand() * Math.PI * 2;
       const walls = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 4), wallMaterial);
       walls.position.y = 1.6;
       const roof = new THREE.Mesh(new THREE.ConeGeometry(3.9, 2.4, 4), roofMaterial);
@@ -201,7 +253,7 @@ export const racer = {
       roof.position.y = 4.4;
       house.add(walls, roof);
       house.position.set(x, 0, z);
-      house.rotation.y = rand() * Math.PI * 2;
+      house.rotation.y = rot;
       house.traverse((object) => {
         if (object.isMesh) {
           object.castShadow = true;
@@ -209,7 +261,7 @@ export const racer = {
         }
       });
       scene.add(house);
-      obstacles.push({ x, z, r: 3.6 });
+      obstacles.push({ x, z, rot, hw: 2.5, hd: 2 });
       houseCount += 1;
     }
 
@@ -306,13 +358,10 @@ export const racer = {
 
         // Trees, rocks, and houses push the car back and scrub its speed.
         for (const obstacle of obstacles) {
-          const dx = state.x - obstacle.x;
-          const dz = state.z - obstacle.z;
-          const min = obstacle.r + CAR_RADIUS;
-          const d = Math.hypot(dx, dz);
-          if (d < min && d > 0) {
-            state.x += (dx / d) * (min - d);
-            state.z += (dz / d) * (min - d);
+          const push = pushOutOfObstacle(obstacle, state.x, state.z);
+          if (push) {
+            state.x += push.x;
+            state.z += push.z;
             state.speed *= 0.4;
           }
         }
