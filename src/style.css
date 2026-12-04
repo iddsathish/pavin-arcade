@@ -53,6 +53,12 @@ main {
   color: #9aa6d6;
 }
 
+.lobby-button {
+  margin: 0 0 18px;
+  padding: 12px 20px;
+  font-weight: 600;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
