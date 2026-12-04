@@ -1,12 +1,7 @@
 import "./style.css";
 import { GAMES } from "./games.js";
 import { CATALOG } from "./games/catalog.js";
-import { createArenaGame } from "./games/arena.js";
 import { runGame } from "./kit.js";
-
-// AI-made games saved by the dev endpoint appear here automatically.
-const generatedConfigs = import.meta.glob("./games/generated/*.json", { eager: true, import: "default" });
-const AI_GAMES = Object.values(generatedConfigs).map((config) => createArenaGame(config));
 
 const grid = document.querySelector("#game-grid");
 const home = document.querySelector("#home");
@@ -16,13 +11,11 @@ const host = document.querySelector("#game-host");
 const playerTitle = document.querySelector("#player-title");
 const connection = document.querySelector("#connection");
 const categoryFilter = document.querySelector("#category-filter");
-const createForm = document.querySelector("#create-form");
-const createStatus = document.querySelector("#create-status");
 
 let stopCurrent = null;
 
 function allGames() {
-  return [...GAMES, ...CATALOG, ...AI_GAMES];
+  return [...GAMES, ...CATALOG];
 }
 
 function renderCategories(games) {
@@ -92,25 +85,6 @@ function closeGame(goHome = true) {
 document.querySelector("#back-button").addEventListener("click", () => closeGame(true));
 document.querySelector("#fullscreen-button").addEventListener("click", () => {
   (host.hidden ? frame : host).requestFullscreen?.();
-});
-
-createForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const prompt = new FormData(createForm).get("prompt");
-  createStatus.textContent = "Writing your game...";
-  try {
-    const response = await fetch("/api/games", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt })
-    });
-    const result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.error ?? "Posting failed");
-    createStatus.textContent = `Posted "${result.title}". Reload to see it in the arcade.`;
-    createForm.reset();
-  } catch (error) {
-    createStatus.textContent = `Could not post: ${error.message}. Posting needs the dev server (npm run dev).`;
-  }
 });
 
 function updateConnection() {
