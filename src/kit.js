@@ -85,6 +85,8 @@ export function createKit(host) {
     scene.background?.dispose?.();
     scene.environment?.dispose?.();
     renderer.dispose();
+    // Browsers cap live WebGL contexts; releasing this one keeps the next game (e.g. the embedded Universe Crazy) from losing its own.
+    renderer.forceContextLoss();
     renderer.domElement.remove();
     hud.remove();
   }
