@@ -1,4 +1,4 @@
-// Cache-first for same-origin files so the arcade and its games keep working offline.
+// Network-first for same-origin files: fresh code when online, cached copy when offline.
 const CACHE = "pavin-arcade-v1";
 
 self.addEventListener("install", (event) => {
@@ -20,13 +20,12 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      if (cached) return cached;
       try {
         const response = await fetch(request);
         if (response.ok) cache.put(request, response.clone());
         return response;
       } catch (error) {
+        const cached = await cache.match(request, { ignoreSearch: true });
         return cached || Response.error();
       }
     })

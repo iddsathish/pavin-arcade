@@ -1,4 +1,6 @@
-// Racer 3D: a closed track with rings to collect and laps to finish.
+import { asphaltTexture } from "../textures.js";
+
+// Racer 3D: a closed track with rings to collect and three laps to finish.
 export const racer = {
   id: "racer-3d",
   title: "Racer 3D",
@@ -15,32 +17,62 @@ export const racer = {
       points.push(new THREE.Vector3(Math.cos(angle) * radius, 0.3, Math.sin(angle) * radius));
     }
     const curve = new THREE.CatmullRomCurve3(points, true);
+
+    const asphalt = asphaltTexture(THREE, 12);
     const road = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 300, 3.2, 8, true),
-      new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.8 })
+      new THREE.TubeGeometry(curve, 300, 3.2, 10, true),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, map: asphalt, roughness: 0.75, metalness: 0.05 })
     );
     road.scale.y = 0.08;
     road.receiveShadow = true;
     scene.add(road);
 
+    const kerbMaterial = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0x330000, roughness: 0.5 });
+    for (let i = 0; i < 60; i++) {
+      const t = i / 60;
+      const pos = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t);
+      const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+      for (const sign of [-1, 1]) {
+        const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 1.2), kerbMaterial);
+        kerb.position.copy(pos).addScaledVector(side, sign * 3.5);
+        kerb.position.y = 0.06;
+        kerb.lookAt(kerb.position.clone().add(tangent));
+        scene.add(kerb);
+      }
+    }
+
     const rings = [];
-    const ringMaterial = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffd23f, emissiveIntensity: 0.6 });
+    const ringMaterial = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffd23f, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.25 });
     for (let i = 0; i < 24; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 8, 20), ringMaterial);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 8, 24), ringMaterial);
       ring.position.copy(curve.getPointAt(i / 24)).add(new THREE.Vector3(0, 1.2, 0));
       ring.lookAt(ring.position.clone().add(curve.getTangentAt(i / 24)));
+      ring.castShadow = true;
       scene.add(ring);
       rings.push({ mesh: ring, taken: false });
     }
 
+    // Car: a lower body, a glass cabin, and four wheels. Its nose points along local -Z.
     const car = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.5, 2.4),
-      new THREE.MeshStandardMaterial({ color: 0xff3b6b, metalness: 0.4, roughness: 0.3 })
-    );
-    body.position.y = 0.5;
-    body.castShadow = true;
-    car.add(body);
+    const paint = new THREE.MeshStandardMaterial({ color: 0xff3b6b, metalness: 0.5, roughness: 0.25 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0a1020, metalness: 0.9, roughness: 0.05 });
+    const tyre = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 2.6), paint);
+    chassis.position.y = 0.5;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 1.2), glass);
+    cabin.position.set(0, 0.92, 0.1);
+    car.add(chassis, cabin);
+    for (const [x, z] of [[-0.8, -0.9], [0.8, -0.9], [-0.8, 0.9], [0.8, 0.9]]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.3, 14), tyre);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x, 0.34, z);
+      wheel.castShadow = true;
+      car.add(wheel);
+    }
+    car.traverse((object) => {
+      if (object.isMesh) object.castShadow = true;
+    });
     scene.add(car);
 
     const length = curve.getLength();
@@ -97,65 +129,6 @@ export const racer = {
         const behind = car.position.clone().add(new THREE.Vector3(0, 6, 0)).addScaledVector(forward, -12);
         camera.position.lerp(behind, Math.min(1, dt * 5));
         camera.lookAt(car.position.clone().add(new THREE.Vector3(0, 1, 0)));
-      }
-    };
-  }
-};
-
-// Basics: a gentle first game to learn movement and collecting.
-export const basics = {
-  id: "basics",
-  title: "Basics",
-  category: "Starter",
-  tag: "Walk with WASD or arrow keys and collect all 10 gems.",
-  create(kit) {
-    const { THREE, scene, camera, keys, hud } = kit;
-    kit.addGround(40, 0x1c2140);
-
-    const player = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x3bd1ff })
-    );
-    player.position.y = 0.5;
-    player.castShadow = true;
-    scene.add(player);
-
-    const gemMaterial = new THREE.MeshStandardMaterial({ color: 0xff7ad9, emissive: 0xff7ad9, emissiveIntensity: 0.5 });
-    const gems = [];
-    for (let i = 0; i < 10; i++) {
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), gemMaterial);
-      gem.position.set((Math.random() - 0.5) * 30, 0.8, (Math.random() - 0.5) * 30);
-      scene.add(gem);
-      gems.push(gem);
-    }
-
-    let collected = 0;
-    return {
-      update(dt, elapsed) {
-        const dir = new THREE.Vector3(
-          (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0),
-          0,
-          (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0)
-        );
-        if (dir.lengthSq() > 0) {
-          dir.normalize();
-          player.position.addScaledVector(dir, dt * 7);
-          player.position.x = THREE.MathUtils.clamp(player.position.x, -19, 19);
-          player.position.z = THREE.MathUtils.clamp(player.position.z, -19, 19);
-          player.rotation.y = Math.atan2(dir.x, dir.z);
-        }
-        gems.forEach((gem) => {
-          gem.rotation.y += dt * 2;
-          if (gem.visible && gem.position.distanceTo(player.position) < 1.2) {
-            gem.visible = false;
-            collected += 1;
-          }
-        });
-        camera.position.lerp(player.position.clone().add(new THREE.Vector3(0, 9, 13)), Math.min(1, dt * 4));
-        camera.lookAt(player.position);
-        hud.textContent = collected === gems.length
-          ? `Basics · All ${gems.length} gems in ${elapsed.toFixed(1)}s`
-          : `Basics · Gems ${collected}/${gems.length} · ${elapsed.toFixed(0)}s`;
       }
     };
   }
