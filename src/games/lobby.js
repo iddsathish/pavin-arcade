@@ -1,5 +1,13 @@
 // A walkable 3D arcade room. Each cabinet launches its game when you press E or click its screen.
+import { buildNavGrid, findPath, isWalkable } from "./lab-nav.js";
+import { CHEMICALS, REACTIONS, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
+
 const ROOM = 30;
+const PLAYER_RADIUS = 0.35;
+const ROBOT_RADIUS = 0.5;
+const ROBOT_SPEED = 2.2;
+const PLAY_TIME = [6, 12];
+const BEAKER_MAX = 4;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 4;
@@ -8,11 +16,14 @@ const EYE_HEIGHT = 1.65;
 const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
 const TERMINAL = { x: 24, z: -20 };
+const MIX_BENCH = { x: 16, z: 17 };
+const SHELF = { minX: 9, maxX: 23, z: 25 };
 const ROBOT_LINES = [
   "Welcome to the lab. Every cabinet here runs a game that someone built.",
   "I'm practising for the high-score board. Beat my time if you can.",
-  "The factory builds new cabinets when the lab is quiet.",
-  "Use the terminal by the wall to pick a game from the list.",
+  "Pour two things into the beaker, then press E on the bench to see what happens.",
+  "Take a bottle from the counter and add it with E. Press Q at the bench to empty it.",
+  "Use the lab computer by the wall for the game list and the web browser.",
 ];
 // The laboratory sits behind a glass wall on the right side of the room, with a doorway.
 const LAB_WALL_X = 7;
@@ -26,10 +37,10 @@ const BENCHES = [
   { x: 12, z: 2 },
   { x: 20, z: 2 },
 ];
-const ROBOT_PATHS = [
-  { name: "Robot K-1", cx: 16, cz: -4, radius: 2, speed: 0.6, phase: 0 },
-  { name: "Robot V-2", cx: 22, cz: 16, radius: 2.5, speed: 0.45, phase: 2 },
-  { name: "Robot B-4", cx: 12, cz: 18, radius: 2, speed: 0.7, phase: 4 },
+const ROBOT_STARTS = [
+  { name: "Robot K-1", x: 16, z: -4 },
+  { name: "Robot V-2", x: 22, z: 16 },
+  { name: "Robot B-4", x: 12, z: 18 },
 ];
 
 function screenTexture(THREE, title, category, action) {
@@ -121,16 +132,20 @@ function buildRobot(THREE, scene, path) {
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.02), visorMaterial);
   visor.position.set(0, 2.0, 0.31);
   group.add(base, torso, head, visor);
-  for (const x of [-0.6, 0.6]) {
+  const arms = [-0.6, 0.6].map((x) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 1.4, 0);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), metal);
-    arm.position.set(x, 1.0, 0);
-    group.add(arm);
-  }
+    arm.position.y = -0.4;
+    pivot.add(arm);
+    group.add(pivot);
+    return pivot;
+  });
   group.traverse((object) => {
     if (object.isMesh) object.castShadow = true;
   });
   scene.add(group);
-  return { ...path, group, talks: 0 };
+  return { ...path, group, arms, talks: 0, mode: "idle", goal: null, route: [], pause: 1, playTime: 0, cabinet: null };
 }
 
 function drawTerminal(ctx, width, height) {
@@ -139,9 +154,34 @@ function drawTerminal(ctx, width, height) {
   ctx.fillStyle = "#7dffb2";
   ctx.font = "bold 26px monospace";
   ctx.textAlign = "left";
-  ctx.fillText("PAVIN LAB TERMINAL", 14, 40);
+  ctx.fillText("PAVIN LAB COMPUTER", 14, 40);
   ctx.font = "20px monospace";
   ctx.fillText("> press E to use", 14, 80);
+}
+
+function drawTiles(ctx, width, height) {
+  ctx.fillStyle = "#26386a";
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = "#3d5496";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, width - 4, height - 4);
+}
+
+function drawGlassBench(ctx, width, height) {
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, "#d7dfeb");
+  gradient.addColorStop(0.5, "#8d98ae");
+  gradient.addColorStop(1, "#dfe6f2");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = "rgba(20,24,36,0.35)";
+  ctx.lineWidth = 2;
+  for (let x = 0; x < width; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 6, height);
+    ctx.stroke();
+  }
 }
 
 function buildTerminal(THREE, scene, position) {
@@ -150,6 +190,7 @@ function buildTerminal(THREE, scene, position) {
   const steel = new THREE.MeshStandardMaterial({ color: 0xaab4c8, metalness: 0.7, roughness: 0.3 });
   const desk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1, 1.1), steel);
   desk.position.y = 0.5;
+  desk.castShadow = true;
   const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x14171f }));
   monitor.position.set(0, 1.55, -0.2);
   const screen = new THREE.Mesh(
@@ -188,15 +229,25 @@ function buildLab(THREE, scene) {
   const lengthZ = LAB_MAX_Z - LAB_MIN_Z;
   const centerX = (ROOM + LAB_WALL_X) / 2;
   const centerZ = (LAB_MAX_Z + LAB_MIN_Z) / 2;
+  const obstacles = [];
 
+  const tileTexture = canvasTexture(THREE, 128, 128, drawTiles);
+  tileTexture.wrapS = THREE.RepeatWrapping;
+  tileTexture.wrapT = THREE.RepeatWrapping;
+  tileTexture.repeat.set(widthX / 2, lengthZ / 2);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(widthX, lengthZ),
-    new THREE.MeshStandardMaterial({ color: 0x22325c, roughness: 0.3, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({ map: tileTexture, roughness: 0.3, metalness: 0.1 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(centerX, 0.02, centerZ);
   floor.receiveShadow = true;
   scene.add(floor);
+  const benchMaterial = new THREE.MeshStandardMaterial({
+    map: canvasTexture(THREE, 256, 128, drawGlassBench),
+    metalness: 0.5,
+    roughness: 0.35,
+  });
 
   const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2f44, metalness: 0.6, roughness: 0.4 });
   const glassMaterial = new THREE.MeshStandardMaterial({
@@ -212,6 +263,7 @@ function buildLab(THREE, scene) {
     const z = (fromZ + toZ) / 2;
     const pane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 7, length), glassMaterial);
     pane.position.set(LAB_WALL_X, 3.5, z);
+    obstacles.push({ minX: LAB_WALL_X - 0.2, maxX: LAB_WALL_X + 0.2, minZ: fromZ, maxZ: toZ });
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.25, length), frameMaterial);
     rail.position.set(LAB_WALL_X, 7.1, z);
     scene.add(pane, rail);
@@ -238,11 +290,12 @@ function buildLab(THREE, scene) {
   const flaskMaterial = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.35, roughness: 0.05 });
   const liquidMaterial = new THREE.MeshStandardMaterial({ color: 0x35ffa0, emissive: 0x11aa66, emissiveIntensity: 0.6 });
   for (const { x, z } of BENCHES) {
-    const top = new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 1.6), steel);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 1.6), benchMaterial);
     top.position.set(x, 1.0, z);
     top.castShadow = true;
     top.receiveShadow = true;
     scene.add(top);
+    obstacles.push({ minX: x - 2, maxX: x + 2, minZ: z - 0.8, maxZ: z + 0.8 });
     for (const dx of [-1.8, 1.8]) {
       for (const dz of [-0.65, 0.65]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), steel);
@@ -258,6 +311,51 @@ function buildLab(THREE, scene) {
     scene.add(flask, liquid);
   }
 
+  const mixTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 1.6), benchMaterial);
+  mixTop.position.set(MIX_BENCH.x, 1.0, MIX_BENCH.z);
+  mixTop.castShadow = true;
+  mixTop.receiveShadow = true;
+  scene.add(mixTop);
+  for (const dx of [-1.4, 1.4]) {
+    for (const dz of [-0.65, 0.65]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12), steel);
+      leg.position.set(MIX_BENCH.x + dx, 0.5, MIX_BENCH.z + dz);
+      scene.add(leg);
+    }
+  }
+  obstacles.push({ minX: MIX_BENCH.x - 1.6, maxX: MIX_BENCH.x + 1.6, minZ: MIX_BENCH.z - 0.8, maxZ: MIX_BENCH.z + 0.8 });
+  const beakerGlass = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.3, roughness: 0.05 });
+  const beaker = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.8, 20, 1, true), beakerGlass);
+  beaker.position.set(MIX_BENCH.x, 1.5, MIX_BENCH.z);
+  const beakerLiquid = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.85, roughness: 0.2 });
+  const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.4, 20), beakerLiquid);
+  liquid.position.set(MIX_BENCH.x, 1.25, MIX_BENCH.z);
+  scene.add(beaker, liquid);
+
+  const counterWidth = SHELF.maxX - SHELF.minX;
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(counterWidth, 1.0, 1.2), benchMaterial);
+  counter.position.set((SHELF.minX + SHELF.maxX) / 2, 0.5, SHELF.z);
+  counter.castShadow = true;
+  counter.receiveShadow = true;
+  scene.add(counter);
+  obstacles.push({ minX: SHELF.minX, maxX: SHELF.maxX, minZ: SHELF.z - 0.6, maxZ: SHELF.z + 0.6 });
+  const bottles = CHEMICALS.map((chem, index) => {
+    const x = SHELF.minX + 1 + index * 2;
+    const bottle = new THREE.Group();
+    const glass = new THREE.MeshStandardMaterial({ color: chem.color, transparent: true, opacity: 0.8, roughness: 0.1 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 20), glass);
+    body.position.y = 0.45;
+    const tag = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.5, 0.5),
+      new THREE.MeshBasicMaterial({ map: bottleLabel(THREE, chem) })
+    );
+    tag.position.set(0, 0.45, 0.31);
+    bottle.add(body, tag);
+    bottle.position.set(x, 1.0, SHELF.z);
+    scene.add(bottle);
+    return { chem, x, z: SHELF.z };
+  });
+
   const machineMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1f2e, metalness: 0.6, roughness: 0.35 });
   const ledColors = [new THREE.Color(0x00ff99), new THREE.Color(0xffb000), new THREE.Color(0x00b7ff)];
   const dimLed = new THREE.Color(0x101418);
@@ -268,6 +366,7 @@ function buildLab(THREE, scene) {
     body.position.set(x, 1.8, z);
     body.castShadow = true;
     scene.add(body);
+    obstacles.push({ minX: x - 1.1, maxX: x + 1.1, minZ: z - 0.8, maxZ: z + 0.8 });
     for (let row = 0; row < 6; row++) {
       for (let col = 0; col < 2; col++) {
         const material = new THREE.MeshBasicMaterial({ color: 0x101418 });
@@ -279,26 +378,159 @@ function buildLab(THREE, scene) {
     }
   }
 
-  const robots = ROBOT_PATHS.map((path) => buildRobot(THREE, scene, path));
+  const robots = ROBOT_STARTS.map((start) => {
+    const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z });
+    robot.group.position.set(start.x, 0, start.z);
+    return robot;
+  });
 
   return {
     robots,
+    obstacles,
+    bottles,
+    beakerTop: new THREE.Vector3(MIX_BENCH.x, 1.95, MIX_BENCH.z),
+    setLiquid(hex) {
+      beakerLiquid.color.setHex(hex);
+    },
     update(elapsed) {
       for (const led of leds) {
         const on = Math.sin(elapsed * 3 + led.phase) > -0.3;
         led.material.color.copy(on ? led.color : dimLed);
       }
-      for (const robot of robots) {
-        const angle = robot.phase + elapsed * robot.speed;
-        robot.group.position.set(
-          robot.cx + Math.cos(angle) * robot.radius,
-          0,
-          robot.cz + Math.sin(angle) * robot.radius
-        );
-        robot.group.rotation.y = Math.atan2(-Math.sin(angle), Math.cos(angle));
-      }
     },
   };
+}
+
+// The lab computer: a game list plus a browser that only opens pages stored in the app, because the app works offline.
+const OFFLINE_PAGES = {
+  home: {
+    title: "Lab Home",
+    body: [
+      "Welcome to the offline lab browser.",
+      "Pavin Arcade runs without internet, so these pages are stored on this computer.",
+    ],
+    links: ["chemistry", "robots", "factory"],
+  },
+  chemistry: {
+    title: "Chemistry Notes",
+    body: REACTIONS.map((reaction) => `${reaction.title}: ${reaction.text}`),
+    links: ["home"],
+  },
+  robots: {
+    title: "Robot Notes",
+    body: [
+      "Robots walk the lab on their own and visit the arcade cabinets to play.",
+      "Each robot picks a cabinet, plays for a while, then wanders off to the next one.",
+    ],
+    links: ["home"],
+  },
+  factory: {
+    title: "Arcade Factory",
+    body: ["Robots will build new cabinets here. The factory is still being designed."],
+    links: ["home"],
+  },
+};
+
+function buildComputerPanel(games, launch) {
+  const root = document.createElement("div");
+  root.style.cssText =
+    "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,92vw);max-height:80vh;overflow:auto;" +
+    "background:rgba(4,10,22,0.96);border:1px solid #00e5ff;border-radius:10px;padding:16px;color:#cfe9ff;" +
+    "font:15px system-ui,sans-serif;display:none;z-index:50;box-shadow:0 0 40px rgba(0,229,255,0.25)";
+  const heading = document.createElement("div");
+  heading.textContent = "Lab Computer";
+  heading.style.cssText = "font-weight:700;font-size:18px;color:#7dffb2;margin-bottom:10px";
+  const tabBar = document.createElement("div");
+  tabBar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap";
+  const content = document.createElement("div");
+  root.append(heading, tabBar, content);
+  document.body.appendChild(root);
+
+  const button = (label, onClick) => {
+    const element = document.createElement("button");
+    element.textContent = label;
+    element.style.cssText =
+      "background:#13203f;color:#cfe9ff;border:1px solid #2d4a7a;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit";
+    element.onclick = onClick;
+    return element;
+  };
+
+  let tab = "arcade";
+  let page = "home";
+  const renderArcade = () => {
+    const note = document.createElement("p");
+    note.textContent = "Pick a game to launch. You can also press its number key.";
+    content.append(note);
+    games.forEach((game, index) => {
+      content.append(button(`${index + 1}. ${game.title}`, () => launch(game)));
+    });
+  };
+  const renderBrowser = () => {
+    const current = OFFLINE_PAGES[page];
+    const address = document.createElement("div");
+    address.textContent = `pavin://${page}`;
+    address.style.cssText = "background:#0b1630;border-radius:6px;padding:6px 10px;margin-bottom:10px;color:#7fc4ff";
+    const title = document.createElement("h3");
+    title.textContent = current.title;
+    title.style.cssText = "margin:4px 0 8px";
+    content.append(address, title);
+    for (const line of current.body) {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = line;
+      content.append(paragraph);
+    }
+    const links = document.createElement("div");
+    links.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
+    for (const target of current.links) {
+      links.append(
+        button(OFFLINE_PAGES[target].title, () => {
+          page = target;
+          render();
+        })
+      );
+    }
+    content.append(links);
+  };
+  const render = () => {
+    content.replaceChildren();
+    tabBar.replaceChildren(
+      button(tab === "arcade" ? "[Arcade]" : "Arcade", () => {
+        tab = "arcade";
+        render();
+      }),
+      button(tab === "browser" ? "[Browser]" : "Browser", () => {
+        tab = "browser";
+        render();
+      }),
+      button("Close", () => close())
+    );
+    if (tab === "arcade") renderArcade();
+    else renderBrowser();
+  };
+  const open = () => {
+    root.style.display = "block";
+    render();
+  };
+  const close = () => {
+    root.style.display = "none";
+  };
+  return {
+    open,
+    close,
+    isOpen: () => root.style.display === "block",
+    remove: () => root.remove(),
+  };
+}
+
+// True when a player circle at (x, z) overlaps any solid box.
+function blockedBy(solids, x, z) {
+  return solids.some(
+    (box) =>
+      x + PLAYER_RADIUS > box.minX &&
+      x - PLAYER_RADIUS < box.maxX &&
+      z + PLAYER_RADIUS > box.minZ &&
+      z - PLAYER_RADIUS < box.maxZ
+  );
 }
 
 export function lobbyDefinition(games, onPlay) {
@@ -365,6 +597,12 @@ export function lobbyDefinition(games, onPlay) {
       scene.add(portal);
 
       const lab = buildLab(THREE, scene);
+      // Everything the player cannot walk through: lab furniture, arcade cabinets, and the lab computer.
+      const solids = [
+        ...lab.obstacles,
+        ...cabinets.map((cabinet) => ({ minX: cabinet.x - 1.5, maxX: cabinet.x + 1.5, minZ: backZ - 1, maxZ: backZ + 1 })),
+        { minX: TERMINAL.x - 1.2, maxX: TERMINAL.x + 1.2, minZ: TERMINAL.z - 1.2, maxZ: TERMINAL.z + 1.2 },
+      ];
 
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
       let prevKeys = new Set();
@@ -437,11 +675,13 @@ export function lobbyDefinition(games, onPlay) {
             const cos = Math.cos(player.yaw);
             const moveX = -sin * f + cos * s;
             const moveZ = -cos * f - sin * s;
+            // Move one axis at a time so the player slides along furniture instead of sticking.
             let nextX = Math.min(ROOM - 2, Math.max(-ROOM + 2, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
-            player.x = nextX;
-            player.z = Math.min(ROOM - 2, Math.max(LAB_MIN_Z, player.z + moveZ * WALK_SPEED * dt));
+            if (!blockedBy(solids, nextX, player.z)) player.x = nextX;
+            const nextZ = Math.min(ROOM - 2, Math.max(LAB_MIN_Z, player.z + moveZ * WALK_SPEED * dt));
+            if (!blockedBy(solids, player.x, nextZ)) player.z = nextZ;
           }
 
           nearest = null;
