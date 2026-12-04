@@ -1,4 +1,4 @@
-import { racer } from "./special.js";
+import { racer } from "./racer.js";
 import { webcraft } from "./webcraft.js";
 
 // Playable games shipped with the arcade.
