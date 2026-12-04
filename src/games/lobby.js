@@ -4,6 +4,16 @@ const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 4;
 const PORTAL_RANGE = 3;
+const EYE_HEIGHT = 1.65;
+const TURN_SPEED = 2.2;
+const TALK_RANGE = 3.5;
+const TERMINAL = { x: 24, z: -20 };
+const ROBOT_LINES = [
+  "Welcome to the lab. Every cabinet here runs a game that someone built.",
+  "I'm practising for the high-score board. Beat my time if you can.",
+  "The factory builds new cabinets when the lab is quiet.",
+  "Use the terminal by the wall to pick a game from the list.",
+];
 // The laboratory sits behind a glass wall on the right side of the room, with a doorway.
 const LAB_WALL_X = 7;
 const LAB_DOOR_FROM = 8;
@@ -17,9 +27,9 @@ const BENCHES = [
   { x: 20, z: 2 },
 ];
 const ROBOT_PATHS = [
-  { cx: 16, cz: -4, radius: 2, speed: 0.6, phase: 0 },
-  { cx: 22, cz: 16, radius: 2.5, speed: 0.45, phase: 2 },
-  { cx: 12, cz: 18, radius: 2, speed: 0.7, phase: 4 },
+  { name: "Robot K-1", cx: 16, cz: -4, radius: 2, speed: 0.6, phase: 0 },
+  { name: "Robot V-2", cx: 22, cz: 16, radius: 2.5, speed: 0.45, phase: 2 },
+  { name: "Robot B-4", cx: 12, cz: 18, radius: 2, speed: 0.7, phase: 4 },
 ];
 
 function screenTexture(THREE, title, category, action) {
@@ -120,7 +130,57 @@ function buildRobot(THREE, scene, path) {
     if (object.isMesh) object.castShadow = true;
   });
   scene.add(group);
-  return { ...path, group };
+  return { ...path, group, talks: 0 };
+}
+
+function drawTerminal(ctx, width, height) {
+  ctx.fillStyle = "#04140c";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#7dffb2";
+  ctx.font = "bold 26px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("PAVIN LAB TERMINAL", 14, 40);
+  ctx.font = "20px monospace";
+  ctx.fillText("> press E to use", 14, 80);
+}
+
+function buildTerminal(THREE, scene, position) {
+  const group = new THREE.Group();
+  group.position.set(position.x, 0, position.z);
+  const steel = new THREE.MeshStandardMaterial({ color: 0xaab4c8, metalness: 0.7, roughness: 0.3 });
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1, 1.1), steel);
+  desk.position.y = 0.5;
+  const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x14171f }));
+  monitor.position.set(0, 1.55, -0.2);
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 0.92),
+    new THREE.MeshBasicMaterial({ map: canvasTexture(THREE, 256, 160, drawTerminal) })
+  );
+  screen.position.set(0, 1.55, -0.14);
+  const glow = new THREE.PointLight(0x7dffb2, 3, 6);
+  glow.position.set(0, 2, 1);
+  group.add(desk, monitor, screen, glow);
+  scene.add(group);
+}
+
+// Two arms in first person, parented to the scene and placed each frame in front of the camera.
+function buildFirstPersonArms(THREE, scene) {
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0x2b3d66, roughness: 0.7 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xe0ac86, roughness: 0.6 });
+  return [0, 1].map(() => {
+    const arm = new THREE.Group();
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.3, 6, 12), sleeve);
+    upper.position.set(0, -0.12, -0.04);
+    upper.rotation.x = -0.35;
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.28, 6, 12), skin);
+    forearm.position.set(0, -0.36, -0.2);
+    forearm.rotation.x = -1.0;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), skin);
+    hand.position.set(0, -0.5, -0.36);
+    arm.add(upper, forearm, hand);
+    scene.add(arm);
+    return arm;
+  });
 }
 
 function buildLab(THREE, scene) {
@@ -222,6 +282,7 @@ function buildLab(THREE, scene) {
   const robots = ROBOT_PATHS.map((path) => buildRobot(THREE, scene, path));
 
   return {
+    robots,
     update(elapsed) {
       for (const led of leds) {
         const on = Math.sin(elapsed * 3 + led.phase) > -0.3;
@@ -284,13 +345,8 @@ export function lobbyDefinition(games, onPlay) {
         return { game, x, z: backZ, body, screen };
       });
 
-      const avatar = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.5, 1, 4, 10),
-        new THREE.MeshStandardMaterial({ color: 0x3b6cff, roughness: 0.6 })
-      );
-      avatar.position.y = 1.1;
-      avatar.castShadow = true;
-      scene.add(avatar);
+      const arms = buildFirstPersonArms(THREE, scene);
+      buildTerminal(THREE, scene, TERMINAL);
 
       // The portal on the left wall starts Racer 3D when you walk into it.
       const portalGame = games.find((game) => game.title === "Racer 3D");
@@ -310,9 +366,19 @@ export function lobbyDefinition(games, onPlay) {
 
       const lab = buildLab(THREE, scene);
 
-      const player = { x: 0, z: ROOM - 6, heading: Math.PI };
-      let ePressed = false;
+      const player = { x: 0, z: ROOM - 6, yaw: 0 };
+      let prevKeys = new Set();
+      const justPressed = (code) => keys.has(code) && !prevKeys.has(code);
       let nearest = null;
+      let dragging = false;
+      let terminalOpen = false;
+      let lastRobotLine = null;
+
+      const talkTo = (robot) => {
+        const line = ROBOT_LINES[robot.talks % ROBOT_LINES.length];
+        robot.talks += 1;
+        lastRobotLine = { robot, text: `${robot.name}: "${line}"` };
+      };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -321,13 +387,33 @@ export function lobbyDefinition(games, onPlay) {
         pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointer, camera);
+        const robotHit = raycaster.intersectObjects(lab.robots.map((robot) => robot.group), true)[0];
+        if (robotHit) {
+          let node = robotHit.object;
+          while (node && !lab.robots.some((robot) => robot.group === node)) node = node.parent;
+          const robot = lab.robots.find((entry) => entry.group === node);
+          if (robot) talkTo(robot);
+          return;
+        }
         const meshes = cabinets.flatMap((cabinet) => [cabinet.body, cabinet.screen]);
         const hit = raycaster.intersectObjects(meshes, false)[0];
         if (!hit) return;
         const cabinet = cabinets.find((entry) => entry.body === hit.object || entry.screen === hit.object);
         if (cabinet?.game) launch(cabinet.game);
       };
+      const onDown = () => {
+        dragging = true;
+      };
+      const onUp = () => {
+        dragging = false;
+      };
+      const onMove = (event) => {
+        if (dragging) player.yaw -= event.movementX * 0.004;
+      };
       renderer.domElement.addEventListener("click", onClick);
+      renderer.domElement.addEventListener("mousedown", onDown);
+      window.addEventListener("mouseup", onUp);
+      window.addEventListener("mousemove", onMove);
 
       // Launch after the current frame finishes, because launching tears this room down.
       let launched = false;
@@ -339,25 +425,24 @@ export function lobbyDefinition(games, onPlay) {
 
       return {
         update(dt, elapsed) {
-          let moveX = 0;
-          let moveZ = 0;
-          if (keys.has("KeyW") || keys.has("ArrowUp")) moveZ -= 1;
-          if (keys.has("KeyS") || keys.has("ArrowDown")) moveZ += 1;
-          if (keys.has("KeyA") || keys.has("ArrowLeft")) moveX -= 1;
-          if (keys.has("KeyD") || keys.has("ArrowRight")) moveX += 1;
-          if (moveX || moveZ) {
-            const length = Math.hypot(moveX, moveZ);
-            moveX /= length;
-            moveZ /= length;
+          const forwardInput = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+          const strafeInput = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+          if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
+          if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
+          if (forwardInput || strafeInput) {
+            const length = Math.hypot(forwardInput, strafeInput);
+            const f = forwardInput / length;
+            const s = strafeInput / length;
+            const sin = Math.sin(player.yaw);
+            const cos = Math.cos(player.yaw);
+            const moveX = -sin * f + cos * s;
+            const moveZ = -cos * f - sin * s;
             let nextX = Math.min(ROOM - 2, Math.max(-ROOM + 2, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
             player.x = nextX;
             player.z = Math.min(ROOM - 2, Math.max(LAB_MIN_Z, player.z + moveZ * WALK_SPEED * dt));
-            player.heading = Math.atan2(-moveX, -moveZ);
           }
-          avatar.position.set(player.x, 1.1, player.z);
-          avatar.rotation.y = player.heading;
 
           nearest = null;
           let best = INTERACT_RANGE;
@@ -369,25 +454,66 @@ export function lobbyDefinition(games, onPlay) {
             }
           }
 
-          const ePress = keys.has("KeyE");
-          if (ePress && !ePressed && nearest?.game) launch(nearest.game);
-          ePressed = ePress;
+          const nearRobot = lab.robots.find(
+            (robot) => Math.hypot(player.x - robot.group.position.x, player.z - robot.group.position.z) < TALK_RANGE
+          ) ?? null;
+          const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
+          if (justPressed("KeyE")) {
+            if (terminalOpen) terminalOpen = false;
+            else if (nearRobot) talkTo(nearRobot);
+            else if (nearTerminal) terminalOpen = true;
+            else if (nearest?.game) launch(nearest.game);
+          }
+          if (terminalOpen) {
+            games.forEach((game, index) => {
+              if (index < 9 && justPressed(`Digit${index + 1}`)) launch(game);
+            });
+          }
 
           portalRing.rotation.z += dt * 0.8;
           lab.update(elapsed);
           const portalDistance = Math.hypot(player.x - portal.position.x, player.z - portal.position.z);
           if (portalGame && portalDistance < PORTAL_RANGE) launch(portalGame);
 
-          hud.textContent = nearest
-            ? (nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon")
-            : "Walk up to a cabinet, or into the portal · WASD / arrows to move";
+          let hudText;
+          if (terminalOpen) {
+            hudText = "Terminal: " + games.map((game, index) => `${index + 1} ${game.title}`).join("   ") + "   (E to close)";
+          } else if (nearRobot) {
+            hudText = lastRobotLine?.robot === nearRobot
+              ? `${lastRobotLine.text}  (E for more)`
+              : `Press E or click to talk to ${nearRobot.name}`;
+          } else if (nearTerminal) {
+            hudText = "Press E to use the lab terminal";
+          } else if (nearest) {
+            hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
+          } else {
+            hudText = "Walk the arcade · WASD move · arrows or drag to look · E to interact";
+          }
+          hud.textContent = hudText;
 
-          const target = new THREE.Vector3(player.x, 2, player.z);
-          camera.position.lerp(new THREE.Vector3(player.x, 7, player.z + 10), Math.min(1, dt * 4));
-          camera.lookAt(target.x, 2.5, target.z - 3);
+          const fwdX = -Math.sin(player.yaw);
+          const fwdZ = -Math.cos(player.yaw);
+          const rightX = Math.cos(player.yaw);
+          const rightZ = -Math.sin(player.yaw);
+          arms.forEach((arm, index) => {
+            const side = index === 0 ? -1 : 1;
+            arm.position.set(
+              player.x + rightX * side * 0.28 + fwdX * 0.55,
+              EYE_HEIGHT - 0.45,
+              player.z + rightZ * side * 0.28 + fwdZ * 0.55
+            );
+            arm.rotation.y = player.yaw;
+          });
+
+          camera.position.set(player.x, EYE_HEIGHT, player.z);
+          camera.lookAt(player.x + fwdX * 10, EYE_HEIGHT - 0.2, player.z + fwdZ * 10);
+          prevKeys = new Set(keys);
         },
         dispose() {
           renderer.domElement.removeEventListener("click", onClick);
+          renderer.domElement.removeEventListener("mousedown", onDown);
+          window.removeEventListener("mouseup", onUp);
+          window.removeEventListener("mousemove", onMove);
         },
       };
     },
