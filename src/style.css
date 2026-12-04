@@ -35,58 +35,82 @@ body {
 }
 
 main {
-  padding: 32px 24px;
+  padding: 28px 24px;
 }
 
 .home {
-  max-width: 1000px;
+  max-width: 1100px;
   margin: 0 auto;
 }
 
 .home h1 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 2.4rem;
 }
 
 .lede {
-  margin: 0 0 28px;
+  margin: 0 0 22px;
   color: #9aa6d6;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.chip {
+  margin-top: 0;
+  padding: 6px 12px;
+  background: #151b3a;
+  color: #b9c3ea;
+  border: 1px solid #1e2857;
+}
+
+.chip.active {
+  background: #3b6cff;
+  color: #fff;
 }
 
 .game-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
 }
 
 .game-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px;
+  gap: 8px;
+  padding: 16px;
   border-radius: 14px;
   background: linear-gradient(160deg, #0d1230, #05070f);
   border: 1px solid #1e2857;
 }
 
-.game-card.coming-soon {
-  opacity: 0.65;
-}
-
 .game-card h2 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
 }
 
 .game-card p {
   margin: 0;
   color: #9aa6d6;
-  line-height: 1.45;
+  line-height: 1.4;
+  font-size: 0.92rem;
+}
+
+.meta {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #6f9bff;
 }
 
 button {
   margin-top: auto;
-  padding: 10px 16px;
+  padding: 9px 16px;
   border: 0;
   border-radius: 8px;
   background: #3b6cff;
@@ -95,10 +119,43 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
-  background: #232a4d;
-  color: #7f8bb8;
-  cursor: default;
+.create {
+  margin-top: 36px;
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid #1e2857;
+  background: #080c1f;
+}
+
+.create h2 {
+  margin: 0 0 6px;
+}
+
+.create p {
+  margin: 0 0 12px;
+  color: #9aa6d6;
+}
+
+.create form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.create input {
+  flex: 1;
+  min-width: 240px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #1e2857;
+  background: #03040a;
+  color: #e8ecff;
+  font: inherit;
+}
+
+.status {
+  min-height: 1.2em;
+  color: #7cffcb !important;
 }
 
 .player {
@@ -130,10 +187,35 @@ button:disabled {
   margin-top: 0;
 }
 
-#game-frame {
+#game-frame,
+.game-host {
   flex: 1;
   width: 100%;
   border: 1px solid #1e2857;
   border-radius: 12px;
   background: #000;
+  position: relative;
+  overflow: hidden;
+}
+
+#game-frame[hidden],
+.game-host[hidden] {
+  display: none;
+}
+
+.game-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.game-hud {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(3, 4, 10, 0.7);
+  font-size: 0.9rem;
+  pointer-events: none;
 }
