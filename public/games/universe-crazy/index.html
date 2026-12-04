@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#090c1d">
+    <meta name="description" content="Enter Universe Crazy, an original 2.5D arena fighter, on Pavin Arcade.">
+    <title>Universe Crazy | Pavin Arcade</title>
+    <style>html, body { background: #090c1d; color: #f7f5ff; }</style>
+    <script type="module" crossorigin src="./assets/index-7LoCARVX.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-ZsA5IRFO.css">
+  </head>
+  <body>
+    <div class="boot-screen" id="boot-screen" aria-hidden="true">
+      <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
+      <div class="boot-card">
+        <p class="boot-coins" id="boot-coins"></p>
+        <p class="boot-logo">UNIVERSE <span>CRAZY</span></p>
+        <p class="boot-sub">PAVIN ARCADE · BUILD 0.3</p>
+      </div>
+      <div class="boot-bottom" aria-hidden="true">
+        <div class="boot-bar"><span></span></div>
+        <p class="boot-tip">TIP · DRAG TO ORBIT THE GALAXY · SCROLL TO ZOOM</p>
+      </div>
+    </div>
+    <div id="scene" aria-hidden="true"></div>
+    <section class="graphics-error" id="graphics-error" role="alert" aria-labelledby="graphics-error-title" hidden>
+      <div class="graphics-error-card">
+        <p class="eyebrow">GRAPHICS INTERRUPTED</p>
+        <h2 id="graphics-error-title">Universe Crazy needs 3D graphics</h2>
+        <p id="graphics-error-message">The browser paused the 3D scene. Close other 3D tabs or reload the game to try again.</p>
+        <button class="primary-button" id="retry-graphics" type="button">RELOAD AND RETRY</button>
+      </div>
+    </section>
+    <main class="game-ui">
+      <div class="ko-flash" id="knockout-flash" hidden aria-live="polite" aria-atomic="true">
+        <span>K.O.</span>
+        <small id="knockout-name"></small>
+      </div>
+      <section class="screen portal-screen" id="portal-screen" aria-labelledby="game-title">
+              <div class="title-backdrop" aria-hidden="true">
+                <div class="title-orb"><span class="title-ring"></span></div>
+                <i class="title-ship ship-a"></i>
+                <i class="title-ship ship-b"></i>
+                <i class="title-ship ship-c"></i>
+              </div>
+        <div class="portal-copy">
+          <h1 id="game-title">UNIVERSE<br><span>CRAZY</span></h1>
+          <div class="portal-actions">
+            <button class="primary-button" id="enter-portal" type="button">START <span aria-hidden="true">↗</span></button>
+            <button class="secondary-button fullscreen-button" id="toggle-fullscreen" type="button">FULL SCREEN</button>
+            <button class="secondary-button" id="toggle-music" type="button" aria-pressed="true">♪ Music: On</button>
+            <button class="secondary-button" id="open-hangar" type="button">Hangar · <span id="hangar-coin-label">0</span> coins</button>
+          </div>
+          <p class="fullscreen-notice" id="fullscreen-notice" role="status" hidden></p>
+          <p class="storage-notice" id="storage-notice" role="status" hidden>Saved unlocks are unavailable in this embedded game, but gameplay is unaffected.</p>
+        </div>
+        <span class="sr-only" id="fighter-count">10 FIGHTERS</span>
+      </section>
+
+      <section class="screen hangar-screen" id="hangar-screen" aria-labelledby="hangar-title" hidden>
+        <div class="screen-topline">
+          <button class="text-button" id="hangar-back" type="button">← Title</button>
+          <span class="eyebrow">HANGAR</span>
+          <span class="build-label" id="hangar-coins">0 coins</span>
+        </div>
+        <div class="hangar-grid">
+          <div class="hangar-panel">
+            <h2 id="hangar-title">Pilot upgrades</h2>
+            <label class="hangar-field" for="hangar-pilot">Pilot</label>
+            <select id="hangar-pilot"></select>
+            <p class="hangar-info" id="hangar-info"></p>
+            <div class="hangar-actions">
+              <button class="primary-button" id="hangar-upgrade" type="button">Upgrade</button>
+              <button class="secondary-button" id="hangar-sell" type="button">Sell</button>
+            </div>
+            <p class="preview-note" id="hangar-status" role="status"></p>
+            <button class="primary-button" id="hangar-fly" type="button">Choose fighters <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="hangar-panel">
+            <h2>Leaderboard</h2>
+            <h3>Fastest Entity.exe clears</h3>
+            <ol class="leaderboard-list" id="leaderboard-clears"></ol>
+            <h3>Most battle wins (this device)</h3>
+            <ol class="leaderboard-list" id="leaderboard-wins"></ol>
+            <h3>Online battle wins</h3>
+            <ol class="leaderboard-list" id="leaderboard-online"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen select-screen" id="select-screen" aria-labelledby="select-title" hidden>
+        <div class="screen-topline">
+          <button class="text-button" id="back-to-portal" type="button">← Title</button>
+          <span class="eyebrow">FIGHTER SELECT</span>
+          <span class="build-label">BUILD 0.3</span>
+        </div>
+        <div class="select-heading">
+          <p class="eyebrow">CHOOSE YOUR CHAMPION</p>
+          <h2 id="select-title">Who are you?</h2>
+          <p class="preview-note" id="preview-note">Bumble Boy is warming up beside the portal.</p>
+          <div class="unlock-bar">
+            <span class="unlock-progress" id="unlock-progress">16 / 69 UNLOCKED</span>
+          </div>
+        </div>
+        <div class="fighter-grid" id="fighter-grid">
+          <button class="fighter-card selected" type="button" data-fighter="bumble" aria-pressed="true">
+            <span class="fighter-art bumble-art" aria-hidden="true">
+              <i class="art-wing left"></i><i class="art-wing right"></i>
+              <i class="art-antenna"></i><i class="art-head"></i><i class="art-body"></i>
+            </span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE BOLD BUZZER</span><strong>Bumble Boy</strong><small>Quick • Airborne • Tricky</small><small class="ability-note">Special: Stinger Shot</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="robot" aria-pressed="false">
+            <span class="fighter-art robot-art" aria-hidden="true">
+              <i class="robot-antenna"></i><i class="robot-head"></i><i class="robot-body"></i>
+            </span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE NEON MACHINE</span><strong>Robot Boy</strong><small>Powerful • Steady • Focused</small><small class="ability-note">Special: Coffee Rush</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="nova" aria-pressed="false">
+            <span class="fighter-art nova-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE STAR RUNNER</span><strong>Nova Fox</strong><small>Swift • Bright • Bold</small><small class="ability-note">Special: Starburst</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="titan" aria-pressed="false">
+            <span class="fighter-art titan-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE FORGE GIANT</span><strong>Cinder Titan</strong><small>Heavy • Tough • Powerful</small><small class="ability-note">Special: Groundquake</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="glitch" aria-pressed="false">
+            <span class="fighter-art glitch-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE PIXEL PHANTOM</span><strong>Glitch</strong><small>Tricky • Agile • Unusual</small><small class="ability-note">Special: Phase Blink</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="tide" aria-pressed="false">
+            <span class="fighter-art tide-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE CURRENT CHASER</span><strong>Tide Runner</strong><small>Fast • Fluid • Focused</small><small class="ability-note">Special: Tidal Wave</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="frog" aria-pressed="false">
+            <span class="fighter-art frog-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE POND HOPPER</span><strong>Moss Hopper</strong><small>Bouncy • Clever • Bright</small><small class="ability-note">Special: Tongue Lash</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="dinosaur" aria-pressed="false">
+            <span class="fighter-art dinosaur-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE ANCIENT RUMBLER</span><strong>Rex Rumble</strong><small>Green • Scaly • Mighty</small><small class="ability-note">Special: Fire Breath</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="monkey" aria-pressed="false">
+            <span class="fighter-art monkey-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE BANANA BRAWLER</span><strong>Monkeyman</strong><small>Quick • Cheeky • Agile</small><small class="ability-note">Special: Banana Peel</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="lizard" aria-pressed="false">
+            <span class="fighter-art lizard-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE SHADES REPTILE</span><strong>Surface Lizard</strong><small>Green • Red Shorts • Sunglasses</small><small class="ability-note">Special: Tongue Lash</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="sandpiper" aria-pressed="false">
+            <span class="fighter-art sandpiper-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE DUNE DANCER</span><strong>Dune Piper</strong><small>Sandy • Steady • Sharp</small><small class="ability-note">Special: Dust Devil</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="frostling" aria-pressed="false">
+            <span class="fighter-art frostling-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE ICE SPRITE</span><strong>Frostling</strong><small>Cool • Tough • Crisp</small><small class="ability-note">Special: Frost Nova</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="wraith" aria-pressed="false">
+            <span class="fighter-art wraith-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE NIGHT DRIFTER</span><strong>Shade Wraith</strong><small>Shadowy • Quick • Sly</small><small class="ability-note">Special: Shadow Dash</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="pinwheel" aria-pressed="false">
+            <span class="fighter-art pinwheel-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE SPIN SPECIALIST</span><strong>Pinwheel Pup</strong><small>Spinning • Playful • Bright</small><small class="ability-note">Special: Comet Chain</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="shellbeetle" aria-pressed="false">
+            <span class="fighter-art shellbeetle-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE ARMORED GUARD</span><strong>Shell Beetle</strong><small>Armored • Stout • Stubborn</small><small class="ability-note">Special: Shell Guard</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card" type="button" data-fighter="gusty" aria-pressed="false">
+            <span class="fighter-art gusty-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">THE WIND RIDER</span><strong>Gusty Glider</strong><small>Airy • Nimble • Breezy</small><small class="ability-note">Special: Gale Gust</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+          <button class="fighter-card entity-card" type="button" data-fighter="entity" aria-pressed="false" hidden>
+            <span class="fighter-art entity-art" aria-hidden="true"><i></i></span>
+            <span class="fighter-card-copy"><span class="fighter-type">SECRET SKIN UNLOCKED</span><strong>Entity.exe</strong><small>The Null Abyss • Final boss</small><small class="ability-note">Special: Void Pulse</small></span>
+            <span class="pick-indicator" aria-hidden="true">✓</span>
+          </button>
+        </div>
+        <div class="mode-row">
+          <div><span class="fighter-type">BATTLE MODE</span><strong id="mode-label">Adventure</strong></div>
+          <div id="mode-grid" class="mode-grid" role="group" aria-label="Choose battle mode"></div>
+          <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
+        </div>
+        <div class="select-actions">
+          <p id="controls-hint">Fight three CPU rivals. Move: WASD <span>·</span> Jump: Space <span>·</span> Fight: J <span>·</span> Special: K</p>
+        </div>
+      </section>
+
+      <aside class="fighter-details" id="fighter-details" aria-live="polite"></aside>
+      <div class="arena-strip" id="arena-strip" hidden>
+        <div class="arena-icon" aria-hidden="true">◈</div>
+        <div class="arena-copy"><span class="fighter-type">200 PROCEDURAL ARENAS</span><strong id="arena-name">Skyforge Gate · Layout 1</strong></div>
+        <div class="arena-picker">
+          <span class="arena-status" id="arena-count">1 / 200</span>
+          <button class="arena-button" id="arena-previous" type="button" aria-label="Previous arena">←</button>
+          <button class="arena-button" id="arena-next" type="button" aria-label="Next arena">→</button>
+          <button class="arena-button arena-random" id="arena-random" type="button">Random</button>
+        </div>
+      </div>
+
+      <canvas class="explore-minimap" id="explore-minimap" width="180" height="180" hidden aria-label="Galaxy mini-map"></canvas>
+      <section class="battle-hud" id="battle-hud" hidden aria-label="Match status">
+        <div class="hud-player hud-player-one" id="player-one-panel">
+          <span class="hud-dot" aria-hidden="true"></span>
+          <div><small>PLAYER 1</small><strong id="player-one-name">Bumble Boy</strong></div>
+          <strong class="damage" id="player-one-damage">0%</strong>
+          <small class="hp-label">HP</small>
+          <span class="hp-bar" id="player-one-hp" role="meter" aria-label="Player 1 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+          <span class="stocks" id="player-one-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <div class="hud-player hud-player-two" id="player-two-panel">
+          <span class="hud-dot" aria-hidden="true"></span>
+          <div><small id="player-two-label">CPU</small><strong id="player-two-name">Robot Boy</strong></div>
+          <strong class="damage" id="player-two-damage">0%</strong>
+          <small class="hp-label">HP</small>
+          <span class="hp-bar" id="player-two-hp" role="meter" aria-label="Player 2 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+          <span class="stocks" id="player-two-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <div class="match-clock">
+        <span id="battle-arena-name">SKYFORGE GATE</span>
+        <strong id="match-clock">3:00</strong>
+        <small id="battle-status" role="status" aria-live="polite">FIGHT!</small>
+        <small id="special-status"></small>
+        </div>
+        <div class="boss-bar" id="boss-bar" hidden>
+          <span class="boss-bar-name">ENTITY.EXE</span>
+          <span class="boss-bar-track" role="meter" aria-label="Entity.exe health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span class="boss-bar-fill"></span></span>
+          <span class="boss-bar-value" id="boss-bar-value">100%</span>
+        </div>
+        <div class="hud-player hud-player-three" id="player-three-panel">
+        <span class="hud-dot" aria-hidden="true"></span>
+        <div><small id="player-three-label">CPU 2</small><strong id="player-three-name">Nova Fox</strong></div>
+        <strong class="damage" id="player-three-damage">0%</strong>
+        <small class="hp-label">HP</small>
+        <span class="hp-bar" id="player-three-hp" role="meter" aria-label="Player 3 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+        <span class="stocks" id="player-three-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <div class="hud-player hud-player-four" id="player-four-panel">
+        <span class="hud-dot" aria-hidden="true"></span>
+        <div><small id="player-four-label">CPU 3</small><strong id="player-four-name">Moss Hopper</strong></div>
+        <strong class="damage" id="player-four-damage">0%</strong>
+        <small class="hp-label">HP</small>
+        <span class="hp-bar" id="player-four-hp" role="meter" aria-label="Player 4 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+        <span class="stocks" id="player-four-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <div class="hud-player hud-player-five" id="player-five-panel" hidden>
+        <span class="hud-dot" aria-hidden="true"></span>
+        <div><small id="player-five-label">CPU 4</small><strong id="player-five-name">Frost Nova</strong></div>
+        <strong class="damage" id="player-five-damage">0%</strong>
+        <small class="hp-label">HP</small>
+        <span class="hp-bar" id="player-five-hp" role="meter" aria-label="Player 5 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+        <span class="stocks" id="player-five-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <div class="hud-player hud-player-six" id="player-six-panel" hidden>
+        <span class="hud-dot" aria-hidden="true"></span>
+        <div><small id="player-six-label">CPU 5</small><strong id="player-six-name">Gusty Glider</strong></div>
+        <strong class="damage" id="player-six-damage">0%</strong>
+        <small class="hp-label">HP</small>
+        <span class="hp-bar" id="player-six-hp" role="meter" aria-label="Player 6 health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></span>
+        <span class="stocks" id="player-six-stocks" aria-label="3 stocks">● ● ●</span>
+        </div>
+        <button class="hud-exit" id="leave-battle" type="button">Exit match</button>
+      </section>
+
+      <section class="death-cutscene" id="death-cutscene" hidden aria-live="assertive">
+        <div class="death-planet" aria-hidden="true"></div>
+        <div class="death-flash" aria-hidden="true"></div>
+        <div class="death-copy">
+          <p class="eyebrow" id="death-eyebrow">SIGNAL LOST</p>
+          <h2 id="death-title">YOUR SHIP WAS DESTROYED.</h2>
+          <ol class="death-log" aria-hidden="true">
+            <li>HULL INTEGRITY ........ 0%</li>
+            <li>ESCAPE POD ............ LAUNCHING</li>
+            <li>RESPAWN UPLINK ........ STANDBY</li>
+          </ol>
+          <p class="death-hint" id="death-hint">Click to skip</p>
+        </div>
+      </section>
+
+      <section class="match-end" id="match-end" hidden aria-labelledby="winner-title">
+        <p class="eyebrow" id="match-end-status">MATCH COMPLETE</p>
+        <h2 id="winner-title">VICTORY</h2>
+        <p id="winner-message">Bumble Boy takes the arena.</p>
+        <div class="end-actions">
+          <button class="primary-button" id="rematch" type="button">Rematch <span aria-hidden="true">↻</span></button>
+          <button class="secondary-button" id="return-through-portal" type="button" hidden>Enter portal</button>
+          <button class="secondary-button" id="return-to-select" type="button">Choose fighters</button>
+        </div>
+      </section>
+
+      <div class="touch-controls" id="touch-controls" hidden aria-label="Player controls">
+        <p class="control-guide" id="match-control-hint">Move: ←/→ or A/D · Jump: ↑ / Space · Depth: ↓ / W/S · Crouch: C · Strike: J / Enter · Special: K / Shift</p>
+        <div class="control-pad">
+          <div class="touch-movement">
+            <div class="virtual-joystick" id="virtual-joystick" role="group" aria-label="Drag the joystick to move in any direction">
+              <span class="joystick-direction joystick-up" aria-hidden="true">▲</span>
+              <span class="joystick-direction joystick-down" aria-hidden="true">▼</span>
+              <span class="joystick-direction joystick-left" aria-hidden="true">◀</span>
+              <span class="joystick-direction joystick-right" aria-hidden="true">▶</span>
+              <span class="joystick-knob" id="joystick-knob" aria-hidden="true"></span>
+            </div>
+            <button class="jump-control" type="button" data-key="Space" aria-label="Jump">JUMP</button>
+          </div>
+          <div class="touch-attacks">
+            <button class="fight-control" type="button" data-key="KeyJ" aria-label="Fight / strike">FIGHT</button>
+            <button type="button" data-key="KeyK" aria-label="Special attack">SPECIAL</button>
+            <button type="button" data-key="KeyC" aria-label="Crouch">CROUCH</button>
+          </div>
+        </div>
+      </div>
+
+      <button class="account-open-button" id="open-account" type="button" aria-label="Sign up or log in">👤</button>
+      <section class="account-modal" id="account-modal" hidden aria-labelledby="account-title">
+        <div class="account-card">
+          <div class="screen-topline">
+            <span class="eyebrow">ONLINE ACCOUNT</span>
+            <button class="text-button" id="close-account" type="button">✕ Close</button>
+          </div>
+          <h2 id="account-title">Online Play</h2>
+          <div id="account-signed-out">
+            <div class="auth-tabs">
+              <button class="secondary-button" id="auth-tab-guest" type="button">Guest</button>
+              <button class="secondary-button" id="auth-tab-login" type="button">Log in</button>
+              <button class="secondary-button" id="auth-tab-signup" type="button">Sign up</button>
+            </div>
+            <form class="auth-form" id="guest-form" autocomplete="off" hidden>
+              <p class="account-record" id="guest-line" hidden></p>
+              <div class="auth-field">
+                <label for="guest-username">Choose a username (3–16 letters, digits or _)</label>
+                <input id="guest-username" type="text" autocomplete="off" maxlength="16" required>
+              </div>
+              <p class="account-record">Guest names are saved only on this device. No password or server account is needed.</p>
+              <button class="primary-button" type="submit">Play as guest</button>
+              <button class="secondary-button" id="guest-forget" type="button" hidden>Forget this guest name</button>
+            </form>
+            <form class="auth-form" id="login-form" autocomplete="on">
+              <div class="auth-field" id="login-user-row">
+                <label for="login-username">Username</label>
+                <input id="login-username" type="text" autocomplete="username" maxlength="16">
+              </div>
+              <div class="auth-field">
+                <label for="login-password">Password</label>
+                <input id="login-password" type="password" autocomplete="current-password" required>
+              </div>
+              <button class="primary-button" type="submit">Log in</button>
+            </form>
+            <form class="auth-form" id="signup-form" autocomplete="off" hidden>
+              <div class="auth-field">
+                <label for="signup-username">Username (3–16 letters, digits or _)</label>
+                <input id="signup-username" type="text" autocomplete="username" maxlength="16" required>
+              </div>
+              <div class="auth-field">
+                <label for="signup-password">Password (3+ characters)</label>
+                <input id="signup-password" type="password" autocomplete="new-password" minlength="3" required>
+              </div>
+              <div class="auth-field">
+                <label for="signup-confirm">Type password again</label>
+                <input id="signup-confirm" type="password" autocomplete="new-password" minlength="3" required>
+              </div>
+              <button class="primary-button" type="submit">Create account</button>
+            </form>
+          </div>
+          <div id="account-signed-in" hidden>
+            <p class="account-welcome" id="account-welcome"></p>
+            <p class="account-record" id="account-record"></p>
+            <div class="account-moon" id="account-moon" aria-hidden="true"><span class="moon-eye"></span><span class="moon-eye"></span></div>
+            <p class="account-sword" id="account-sword"></p>
+            <label class="auth-field">
+              <span>Online skin</span>
+              <select id="skin-select" aria-label="Online skin"></select>
+            </label>
+            <button class="secondary-button" id="logout-button" type="button">Log out</button>
+          </div>
+          <p class="admin-status" id="account-status" role="status"></p>
+        </div>
+      </section>
+      <section class="lobby-notice" id="lobby-notice" hidden aria-live="polite">
+        <div class="lobby-notice-card">
+          <span class="eyebrow">ONLINE LOBBY</span>
+          <p class="lobby-text" id="lobby-text"></p>
+          <div class="lobby-actions">
+            <button class="primary-button" id="lobby-join" type="button" hidden>Join</button>
+            <button class="primary-button" id="lobby-start" type="button" hidden>Start</button>
+            <button class="secondary-button" id="lobby-leave" type="button" hidden>Leave</button>
+          </div>
+        </div>
+      </section>
+
+      <button class="admin-open-button" id="open-admin" type="button" aria-label="Open admin panel">⚙</button>
+      <section class="admin-modal" id="admin-modal" hidden aria-labelledby="admin-title">
+        <div class="admin-card">
+          <div class="screen-topline">
+            <span class="eyebrow">ADMIN PANEL</span>
+            <button class="text-button" id="close-admin" type="button">✕ Close</button>
+          </div>
+          <h2 id="admin-title">Admin Tools</h2>
+          <div class="admin-gate" id="admin-gate">
+            <label for="admin-code-input">Enter Admin Code</label>
+            <div class="admin-code-row">
+              <input id="admin-code-input" type="password" inputmode="numeric" maxlength="12" placeholder="Code">
+              <button class="primary-button" id="unlock-admin" type="button">Unlock</button>
+            </div>
+            <p class="admin-status" id="admin-status" role="status"></p>
+          </div>
+          <div class="admin-tools" id="admin-tools" hidden>
+            <button class="primary-button" id="admin-unlock-all" type="button">🔓 Unlock All 69 Fighters</button>
+            <button class="secondary-button" id="admin-boss-fight" type="button">👁 Fight Entity.exe Boss</button>
+            <button class="secondary-button" id="admin-reset-unlocks" type="button">🔒 Reset Unlocks to Starters</button>
+            <div class="quality-row admin-section">
+              <div class="choice-group" data-setting="height">
+                <span class="fighter-type">RESOLUTION</span>
+                <div class="choice-buttons" role="group" aria-label="Render resolution">
+                  <button type="button" data-value="540">540p</button>
+                  <button type="button" data-value="720">720p</button>
+                  <button type="button" data-value="1080">1080p</button>
+                  <button type="button" data-value="1440">1440p</button>
+                  <button type="button" data-value="2160">4K</button>
+                </div>
+              </div>
+              <div class="choice-group" data-setting="fps">
+                <span class="fighter-type">FRAME RATE</span>
+                <div class="choice-buttons" role="group" aria-label="Frame rate limit">
+                  <button type="button" data-value="30">30</button>
+                  <button type="button" data-value="60">60</button>
+                  <button type="button" data-value="120">120</button>
+                  <button type="button" data-value="144">144</button>
+                  <button type="button" data-value="0">Uncapped</button>
+                </div>
+              </div>
+            </div>
+            <div class="admin-section">
+              <label for="admin-difficulty">CPU Difficulty</label>
+              <select id="admin-difficulty"></select>
+              <p class="admin-status" id="difficulty-status" role="status"></p>
+            </div>
+            <form class="admin-section" id="custom-form">
+              <label for="custom-name">Create Custom Character</label>
+              <input id="custom-name" type="text" maxlength="18" placeholder="Character name" autocomplete="off">
+              <div class="admin-row">
+                <div class="admin-field"><span>Body shape</span><select id="custom-shape"></select></div>
+                <div class="admin-field"><span>Special ability</span><select id="custom-ability"></select></div>
+              </div>
+              <div class="admin-row admin-row-3">
+                <div class="admin-field"><span>Main color</span><input id="custom-primary" type="color" value="#4f8cff"></div>
+                <div class="admin-field"><span>Trim color</span><input id="custom-trim" type="color" value="#ffe38a"></div>
+                <div class="admin-field"><span>Build</span><select id="custom-build"><option value="quick">Quick</option><option value="balanced" selected>Balanced</option><option value="heavy">Heavy</option></select></div>
+              </div>
+              <label class="admin-field" for="custom-image"><span>Image to 3D (optional, PNG/JPG)</span><input id="custom-image" type="file" accept="image/*"></label>
+              <button class="primary-button" id="custom-create" type="submit">+ Create Character</button>
+              <p class="admin-status" id="custom-status" role="status"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+      <p class="sr-only" id="screen-reader-status" role="status" aria-live="polite"></p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Pavin Arcade: offline browser games, starting with Universe Crazy." />
+    <title>Pavin Arcade</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./">PAVIN ARCADE</a>
+      <span id="connection" class="connection">Offline ready</span>
+    </header>
+
+    <main>
+      <section id="home" class="home">
+        <h1>Pavin Arcade</h1>
+        <p class="lede">Play offline. No accounts, no downloads, no waiting.</p>
+        <div id="game-grid" class="game-grid"></div>
+      </section>
+
+      <section id="player" class="player" hidden>
+        <div class="player-bar">
+          <button id="back-button" type="button">Back to arcade</button>
+          <span id="player-title"></span>
+          <button id="fullscreen-button" type="button">Fullscreen</button>
+        </div>
+        <iframe id="game-frame" title="Game" allow="fullscreen; autoplay"></iframe>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
