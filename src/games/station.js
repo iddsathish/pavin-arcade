@@ -1,0 +1,702 @@
+// A walkable space station behind the arcade portal. It opens with a docking cutscene, then has crew on
+// scripted routes, three consoles that run mini-games, and two easter eggs. Press E or click to interact.
+import { blockedBy } from "./lab-nav.js";
+
+const HALF = 26;
+const WALL_HEIGHT = 10;
+const AIRLOCK_HALF = 3;
+const PLAYER_RADIUS = 0.35;
+const EYE_HEIGHT = 1.65;
+const WALK_SPEED = 6;
+const TURN_SPEED = 2.2;
+const TALK_RANGE = 3.5;
+const INTERACT_RANGE = 4.2;
+const CUTSCENE_TIME = 6;
+const SHIP_START_Z = 92;
+const SHIP_END_Z = 18;
+const MINI_W = 640;
+const MINI_H = 400;
+const TARGET_RADIUS = 26;
+const PAD_HALF_W = 110;
+const PAD_HALF_H = 75;
+const PADS = [
+  { x: 170, y: 120, color: "#ff5577" },
+  { x: 470, y: 120, color: "#ffd166" },
+  { x: 170, y: 290, color: "#06d6a0" },
+  { x: 470, y: 290, color: "#4cc9f0" },
+];
+const CRATE = { x: -18, z: 18 };
+const PLAQUE_X = HALF - 0.06;
+const CREW_LINES = [
+  "Keep clear of the ring while the reactor is warm.",
+  "Every console here runs a mini-game. Some of the high scores are old.",
+  "If you find the crate, don't tell the robots.",
+];
+const CREW = [
+  { name: "Ops Lead Mara", task: "logging orbit data", suit: 0x2f6fdb, half: 8, reverse: false, start: 0 },
+  { name: "Engineer Tomo", task: "checking the reactor gauges", suit: 0xe0a100, half: 8, reverse: true, start: 2 },
+  { name: "Cook Haru", task: "restocking the galley", suit: 0xc23b5b, half: 11, reverse: false, start: 1 },
+  { name: "Tech Vale", task: "re-tuning the relays", suit: 0x3fb27a, half: 11, reverse: true, start: 3 },
+  { name: "Navigator Ilse", task: "plotting the next jump", suit: 0x8e5cf0, half: 14, reverse: false, start: 0 },
+  { name: "Medic Quill", task: "stocking the med bay", suit: 0xdedede, half: 14, reverse: true, start: 2 },
+];
+const CONSOLES = [
+  { title: "Reactor Tap", x: -18, z: -18, make: reactorTap },
+  { title: "Debris Dodge", x: 18, z: -18, make: debrisDodge },
+  { title: "Crew Memory", x: 18, z: 18, make: crewMemory },
+];
+const CRATE_MESSAGE = "Crate stencilled COLA-7 · LAB RESERVE. Someone marker-wrote 'Mentos not included'.";
+const PLAQUE_MESSAGE = "Plaque: 'Every cabinet in the arcade started as a sketch on a station like this one.'";
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+export function stationDefinition(onExit) {
+  return {
+    title: "Pavin Station",
+    create(kit) {
+      const { THREE, scene, camera, renderer, keys, hud, addGround } = kit;
+      addGround(HALF * 2, 0x2b3345);
+
+      const metal = new THREE.MeshStandardMaterial({ color: 0x3b4658, metalness: 0.5, roughness: 0.5 });
+      const trim = new THREE.MeshStandardMaterial({ color: 0x00c8e0, emissive: 0x00c8e0, emissiveIntensity: 1.2 });
+      const addBox = (w, h, d, x, y, z) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), metal);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        return mesh;
+      };
+
+      // Walls with a gap in the south wall for the airlock. The lintel closes the top of the gap.
+      const wallY = WALL_HEIGHT / 2;
+      addBox(HALF * 2, WALL_HEIGHT, 1, 0, wallY, -HALF);
+      addBox(1, WALL_HEIGHT, HALF * 2, -HALF, wallY, 0);
+      addBox(1, WALL_HEIGHT, HALF * 2, HALF, wallY, 0);
+      const sideWidth = HALF - AIRLOCK_HALF;
+      const sideX = (HALF + AIRLOCK_HALF) / 2;
+      addBox(sideWidth, WALL_HEIGHT, 1, -sideX, wallY, HALF);
+      addBox(sideWidth, WALL_HEIGHT, 1, sideX, wallY, HALF);
+      addBox(AIRLOCK_HALF * 2, 4, 1, 0, 8, HALF);
+
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.y = WALL_HEIGHT;
+      scene.add(ceiling);
+
+      // The reactor core in the middle of the hub.
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 7, 32), metal);
+      core.position.y = 3.5;
+      core.castShadow = true;
+      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.12, 12, 48), trim);
+      coreRing.rotation.x = Math.PI / 2;
+      coreRing.position.y = 7;
+      scene.add(core, coreRing);
+      scene.add(new THREE.PointLight(0x00e5ff, 30, 24, 2).translateY(5));
+      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(-14).translateY(8).translateZ(10));
+      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(14).translateY(8).translateZ(-4));
+
+      const clickables = [];
+      const solids = [
+        { minX: -3, maxX: 3, minZ: -3, maxZ: 3 },
+        ...CONSOLES.map((spot) => ({ minX: spot.x - 1.4, maxX: spot.x + 1.4, minZ: spot.z - 1.4, maxZ: spot.z + 1.4 })),
+        { minX: CRATE.x - 1.4, maxX: CRATE.x + 1.4, minZ: CRATE.z - 1.4, maxZ: CRATE.z + 1.4 },
+      ];
+
+      // Consoles face the core. Each screen starts a mini-game on E or click.
+      const consoles = CONSOLES.map((spot) => {
+        const group = new THREE.Group();
+        group.position.set(spot.x, 0, spot.z);
+        group.rotation.y = Math.atan2(-spot.x, -spot.z);
+        const desk = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1, 1.2), metal);
+        desk.position.y = 0.5;
+        desk.castShadow = true;
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.2, 1.2),
+          new THREE.MeshBasicMaterial({ map: makeTexture(THREE, 512, 256, (g, w, h) => drawConsole(g, w, h, spot.title)) })
+        );
+        screen.position.set(0, 1.6, 0.62);
+        const action = () => openMini(spot.make);
+        desk.userData.action = action;
+        screen.userData.action = action;
+        group.add(desk, screen);
+        scene.add(group);
+        clickables.push(desk, screen);
+        return { title: spot.title, x: spot.x, z: spot.z, action };
+      });
+
+      // Easter egg 1: a cola crate in the corner.
+      const crate = new THREE.Group();
+      crate.position.set(CRATE.x, 0, CRATE.z);
+      const crateBox = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 1.6, 2.4),
+        new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.9 })
+      );
+      crateBox.position.y = 0.8;
+      crateBox.castShadow = true;
+      const canMaterial = new THREE.MeshStandardMaterial({ color: 0xc1121f, metalness: 0.5, roughness: 0.3 });
+      for (let i = 0; i < 6; i++) {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 14), canMaterial);
+        can.position.set(-0.75 + (i % 3) * 0.75, 1.85, -0.5 + Math.floor(i / 3) * 0.9);
+        crate.add(can);
+      }
+      crate.add(crateBox);
+      crate.userData.action = () => showMessage(CRATE_MESSAGE);
+      scene.add(crate);
+      clickables.push(crate);
+
+      // Easter egg 2: a plaque on the east wall.
+      const plaque = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 1.3),
+        new THREE.MeshBasicMaterial({ map: makeTexture(THREE, 512, 208, drawPlaque) })
+      );
+      plaque.position.set(PLAQUE_X, 3, 0);
+      plaque.rotation.y = -Math.PI / 2;
+      plaque.userData.action = () => showMessage(PLAQUE_MESSAGE);
+      scene.add(plaque);
+      clickables.push(plaque);
+
+      // Crew walk a square route around the core. Each member pauses at each corner.
+      const crew = CREW.map((member, index) => {
+        const h = member.half;
+        const corners = [
+          { x: h, z: h },
+          { x: h, z: -h },
+          { x: -h, z: -h },
+          { x: -h, z: h },
+        ];
+        const ordered = member.reverse ? [...corners].reverse() : corners;
+        const route = ordered.map((_, k) => ordered[(k + member.start) % 4]);
+        const group = buildCrew(THREE, member.suit);
+        group.position.set(route[0].x, 0, route[0].z);
+        const npc = { member, group, route, index: 0, pause: 0 };
+        group.userData.action = () => talk(npc, index);
+        scene.add(group);
+        clickables.push(group);
+        return npc;
+      });
+
+      const ship = buildShip(THREE);
+      ship.position.set(0, 3, SHIP_START_Z);
+      scene.add(ship);
+
+      // Overlays: a letterbox banner for the cutscene and a black fade for the hand-off.
+      const fade = document.createElement("div");
+      fade.style.cssText = "position:fixed;inset:0;background:#02030a;opacity:0;pointer-events:none;z-index:55";
+      const banner = document.createElement("div");
+      banner.style.cssText =
+        "position:fixed;left:0;right:0;bottom:0;padding:28px 6vw 36px;background:linear-gradient(transparent,rgba(2,3,10,0.9));" +
+        "color:#cfe9ff;font:600 15px system-ui,sans-serif;letter-spacing:0.2em;z-index:56;pointer-events:none";
+      const subtitle = document.createElement("div");
+      const skipHint = document.createElement("span");
+      skipHint.textContent = "   ·   ENTER TO SKIP";
+      skipHint.style.display = "none";
+      const bar = document.createElement("div");
+      bar.style.cssText = "height:4px;background:#00e5ff;width:0;margin-top:12px;box-shadow:0 0 12px #00e5ff";
+      subtitle.append(skipHint);
+      banner.append(subtitle, bar);
+      document.body.append(fade, banner);
+
+      let active = null;
+      let phase = "cutscene";
+      let cutsceneTime = 0;
+      let stationTime = 0;
+      let messageText = "";
+      let messageTime = 0;
+      let exited = false;
+      const player = { x: 0, z: HALF - 4.5, yaw: 0 };
+      let prevKeys = new Set();
+      let dragging = false;
+
+      function showMessage(text) {
+        messageText = text;
+        messageTime = 6;
+      }
+
+      function talk(npc, index) {
+        showMessage(`${npc.member.name}: "Busy ${npc.member.task}. ${CREW_LINES[index % CREW_LINES.length]}"`);
+      }
+
+      function exit() {
+        if (exited) return;
+        exited = true;
+        // Defer the hand-off so the station is not torn down mid-frame.
+        setTimeout(onExit, 0);
+      }
+
+      function openMini(make) {
+        if (active) return;
+        const game = make();
+        const root = document.createElement("div");
+        root.style.cssText =
+          "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(4,10,22,0.96);" +
+          "border:1px solid #00e5ff;border-radius:10px;padding:14px;color:#cfe9ff;font:14px system-ui,sans-serif;" +
+          "z-index:58;box-shadow:0 0 40px rgba(0,229,255,0.25);text-align:center";
+        const heading = document.createElement("div");
+        heading.textContent = game.title;
+        heading.style.cssText = "font-weight:700;font-size:17px;color:#7dffb2;margin-bottom:8px";
+        const canvas = document.createElement("canvas");
+        canvas.width = MINI_W;
+        canvas.height = MINI_H;
+        canvas.style.cssText = "width:min(640px,88vw);height:auto;display:block;border-radius:6px;cursor:crosshair";
+        const hint = document.createElement("div");
+        hint.style.cssText = "margin-top:8px;color:#7fc4ff";
+        root.append(heading, canvas, hint);
+        canvas.addEventListener("click", (event) => {
+          const rect = canvas.getBoundingClientRect();
+          game.click(((event.clientX - rect.left) * MINI_W) / rect.width, ((event.clientY - rect.top) * MINI_H) / rect.height);
+        });
+        document.body.append(root);
+        active = { game, root, hint, ctx: canvas.getContext("2d") };
+      }
+
+      function closeMini() {
+        active?.root.remove();
+        active = null;
+      }
+
+      function updateMini(dt, pressed) {
+        const { game } = active;
+        if (pressed("Escape") || ((game.done) && (pressed("Enter") || pressed("Space")))) {
+          closeMini();
+          return;
+        }
+        game.update(dt, pressed, keys);
+        game.draw(active.ctx);
+        active.hint.textContent = game.done
+          ? `${game.title} over · score ${game.score} · Enter to leave`
+          : `${game.title} · Esc to leave`;
+      }
+
+      function endCutscene() {
+        phase = "station";
+        ship.visible = false;
+        banner.style.display = "none";
+        player.x = 0;
+        player.z = HALF - 4.5;
+        player.yaw = 0;
+        stationTime = 0;
+        fade.style.opacity = "1";
+      }
+
+      function updateCutscene(dt, pressed) {
+        cutsceneTime += dt;
+        const p = Math.min(1, cutsceneTime / CUTSCENE_TIME);
+        const eased = p * p * (3 - 2 * p);
+        ship.position.z = SHIP_START_Z + (SHIP_END_Z - SHIP_START_Z) * eased;
+        camera.position.set(0, 5.2, ship.position.z + 9);
+        camera.lookAt(0, 3, ship.position.z - 4);
+        bar.style.width = `${p * 100}%`;
+        subtitle.firstChild.textContent =
+          p < 0.35 ? "UNDOCKING FROM THE ARCADE PORTAL" : p < 0.8 ? "APPROACHING PAVIN STATION" : "DOCKING IN PROGRESS";
+        if (cutsceneTime > 1) skipHint.style.display = "inline";
+        if (p >= 0.9) fade.style.opacity = String((p - 0.9) / 0.1);
+        const skip = cutsceneTime > 1 && (pressed("Enter") || pressed("Space") || pressed("Escape"));
+        if (p >= 1 || skip) endCutscene();
+      }
+
+      function updateStation(dt, pressed) {
+        stationTime += dt;
+        fade.style.opacity = String(Math.max(0, 1 - stationTime / 1.5));
+
+        if (active) {
+          updateMini(dt, pressed);
+        } else {
+          if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
+          if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
+          const forwardInput = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+          const strafeInput = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+          if (forwardInput || strafeInput) {
+            const length = Math.hypot(forwardInput, strafeInput);
+            const f = forwardInput / length;
+            const s = strafeInput / length;
+            const sin = Math.sin(player.yaw);
+            const cos = Math.cos(player.yaw);
+            const moveX = -sin * f + cos * s;
+            const moveZ = -cos * f - sin * s;
+            const limit = HALF - 1.2;
+            // Move one axis at a time so the player slides along furniture instead of sticking.
+            const nextX = clamp(player.x + moveX * WALK_SPEED * dt, -limit, limit);
+            if (!blockedBy(solids, nextX, player.z, PLAYER_RADIUS)) player.x = nextX;
+            const nextZ = clamp(player.z + moveZ * WALK_SPEED * dt, -limit, limit);
+            if (!blockedBy(solids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
+          }
+
+          const candidates = [
+            ...consoles.map((c) => ({ x: c.x, z: c.z, range: INTERACT_RANGE, label: `Press E to play ${c.title}`, act: c.action })),
+            { x: CRATE.x, z: CRATE.z, range: INTERACT_RANGE, label: "Press E to look at the crate", act: () => showMessage(CRATE_MESSAGE) },
+            { x: PLAQUE_X - 1.4, z: 0, range: INTERACT_RANGE, label: "Press E to read the plaque", act: () => showMessage(PLAQUE_MESSAGE) },
+            { x: 0, z: HALF, range: INTERACT_RANGE, label: "Press E to undock back to the arcade", act: exit },
+            ...crew.map((npc, index) => ({
+              x: npc.group.position.x,
+              z: npc.group.position.z,
+              range: TALK_RANGE,
+              label: `Press E to talk to ${npc.member.name}`,
+              act: () => talk(npc, index),
+            })),
+          ];
+          let best = null;
+          let bestDistance = Infinity;
+          for (const candidate of candidates) {
+            const distance = Math.hypot(player.x - candidate.x, player.z - candidate.z);
+            if (distance < candidate.range && distance < bestDistance) {
+              best = candidate;
+              bestDistance = distance;
+            }
+          }
+          if (pressed("KeyE") && best) best.act();
+
+          messageTime = Math.max(0, messageTime - dt);
+          if (messageTime > 0) hud.textContent = messageText;
+          else if (best) hud.textContent = best.label;
+          else hud.textContent = "Pavin Station · WASD move · arrows or drag to look · E to interact";
+        }
+
+        const fwdX = -Math.sin(player.yaw);
+        const fwdZ = -Math.cos(player.yaw);
+        camera.position.set(player.x, EYE_HEIGHT, player.z);
+        camera.lookAt(player.x + fwdX * 10, EYE_HEIGHT - 0.2, player.z + fwdZ * 10);
+      }
+
+      // Crew movement is shared by every phase so the station stays alive during the cutscene.
+      function stepCrew(dt) {
+        for (const npc of crew) {
+          if (npc.pause > 0) {
+            npc.pause -= dt;
+            continue;
+          }
+          const target = npc.route[npc.index];
+          const dx = target.x - npc.group.position.x;
+          const dz = target.z - npc.group.position.z;
+          const distance = Math.hypot(dx, dz);
+          if (distance < 0.1) {
+            npc.index = (npc.index + 1) % npc.route.length;
+            npc.pause = 2.2;
+            continue;
+          }
+          const step = Math.min(distance, 2 * dt);
+          npc.group.position.x += (dx / distance) * step;
+          npc.group.position.z += (dz / distance) * step;
+          npc.group.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      const onClick = (event) => {
+        if (phase === "cutscene") {
+          if (cutsceneTime > 1) endCutscene();
+          return;
+        }
+        if (active) return;
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hit = raycaster.intersectObjects(clickables, true)[0];
+        let node = hit?.object;
+        while (node && !node.userData.action) node = node.parent;
+        node?.userData.action();
+      };
+      const onDown = () => {
+        dragging = true;
+      };
+      const onUp = () => {
+        dragging = false;
+      };
+      const onMove = (event) => {
+        if (dragging && phase === "station" && !active) player.yaw -= event.movementX * 0.004;
+      };
+      renderer.domElement.addEventListener("click", onClick);
+      renderer.domElement.addEventListener("mousedown", onDown);
+      window.addEventListener("mouseup", onUp);
+      window.addEventListener("mousemove", onMove);
+
+      return {
+        update(dt) {
+          const pressed = (code) => keys.has(code) && !prevKeys.has(code);
+          stepCrew(dt);
+          if (phase === "cutscene") updateCutscene(dt, pressed);
+          else updateStation(dt, pressed);
+          prevKeys = new Set(keys);
+        },
+        dispose() {
+          renderer.domElement.removeEventListener("click", onClick);
+          renderer.domElement.removeEventListener("mousedown", onDown);
+          window.removeEventListener("mouseup", onUp);
+          window.removeEventListener("mousemove", onMove);
+          banner.remove();
+          fade.remove();
+          closeMini();
+        },
+      };
+    },
+  };
+}
+
+// Mini-games share one shape: update(dt, pressed, keys), click(x, y), draw(ctx), plus title, done, and score.
+function reactorTap() {
+  const game = { title: "Reactor Tap", done: false, score: 0, misses: 0, time: 0, spawn: 0, targets: [] };
+  game.update = (dt) => {
+    if (game.done) return;
+    game.time += dt;
+    game.spawn -= dt;
+    if (game.spawn <= 0) {
+      game.spawn = 0.7;
+      game.targets.push({ x: 60 + Math.random() * (MINI_W - 120), y: 60 + Math.random() * (MINI_H - 120), life: 1.4 });
+    }
+    for (const target of game.targets) target.life -= dt;
+    const before = game.targets.length;
+    game.targets = game.targets.filter((target) => target.life > 0);
+    game.misses += before - game.targets.length;
+    if (game.time >= 30) game.done = true;
+  };
+  game.click = (x, y) => {
+    if (game.done) return;
+    const index = game.targets.findIndex((target) => Math.hypot(target.x - x, target.y - y) < TARGET_RADIUS);
+    if (index >= 0) {
+      game.targets.splice(index, 1);
+      game.score += 1;
+    }
+  };
+  game.draw = (ctx) => {
+    ctx.fillStyle = "#050a18";
+    ctx.fillRect(0, 0, MINI_W, MINI_H);
+    for (const target of game.targets) {
+      const fraction = Math.max(0, target.life / 1.4);
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, TARGET_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,229,255,0.35)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, TARGET_RADIUS * fraction + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = "#7dffb2";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+    drawHud(ctx, `Score ${game.score}   Misses ${game.misses}   Time ${Math.max(0, 30 - game.time).toFixed(0)}s`);
+    if (game.done) drawCentre(ctx, `Shift complete · ${game.score} taps`);
+  };
+  return game;
+}
+
+function debrisDodge() {
+  const game = { title: "Debris Dodge", done: false, score: 0, time: 0, x: MINI_W / 2, spawn: 0, rocks: [] };
+  game.update = (dt, pressed, keys) => {
+    if (game.done) return;
+    game.time += dt;
+    const move = (keys.has("ArrowRight") || keys.has("KeyD") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyA") ? 1 : 0);
+    game.x = clamp(game.x + move * 320 * dt, 24, MINI_W - 24);
+    game.spawn -= dt;
+    if (game.spawn <= 0) {
+      game.spawn = Math.max(0.22, 0.7 - game.time * 0.01);
+      game.rocks.push({ x: 20 + Math.random() * (MINI_W - 40), y: -30, r: 12 + Math.random() * 14, v: 170 + game.time * 5 });
+    }
+    for (const rock of game.rocks) rock.y += rock.v * dt;
+    game.rocks = game.rocks.filter((rock) => rock.y < MINI_H + 40);
+    const shipY = MINI_H - 40;
+    if (game.rocks.some((rock) => Math.hypot(rock.x - game.x, rock.y - shipY) < rock.r + 14)) {
+      game.done = true;
+    }
+    game.score = Math.floor(game.time);
+    if (game.time >= 60) game.done = true;
+  };
+  game.click = () => {};
+  game.draw = (ctx) => {
+    ctx.fillStyle = "#03060f";
+    ctx.fillRect(0, 0, MINI_W, MINI_H);
+    ctx.fillStyle = "#3a4a66";
+    for (const rock of game.rocks) {
+      ctx.beginPath();
+      ctx.arc(rock.x, rock.y, rock.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#00e5ff";
+    ctx.beginPath();
+    ctx.moveTo(game.x, MINI_H - 60);
+    ctx.lineTo(game.x - 16, MINI_H - 18);
+    ctx.lineTo(game.x + 16, MINI_H - 18);
+    ctx.closePath();
+    ctx.fill();
+    drawHud(ctx, `Survived ${game.score}s · arrows or A/D to dodge`);
+    if (game.done) drawCentre(ctx, game.time >= 60 ? "Clear skies! Full marks." : `Hit at ${game.score}s`);
+  };
+  return game;
+}
+
+function crewMemory() {
+  const game = {
+    title: "Crew Memory",
+    done: false,
+    score: 0,
+    sequence: [Math.floor(Math.random() * 4)],
+    phase: "show",
+    showIndex: 0,
+    inputIndex: 0,
+    stepTime: 0,
+    lit: -1,
+    flash: 0,
+  };
+  const press = (index) => {
+    if (game.done || game.phase !== "input") return;
+    game.lit = index;
+    game.flash = 0.25;
+    if (index !== game.sequence[game.inputIndex]) {
+      game.done = true;
+      return;
+    }
+    game.inputIndex += 1;
+    if (game.inputIndex === game.sequence.length) {
+      game.score = game.sequence.length;
+      game.sequence.push(Math.floor(Math.random() * 4));
+      game.phase = "show";
+      game.showIndex = 0;
+      game.stepTime = 0;
+    }
+  };
+  game.update = (dt, pressed) => {
+    if (game.done) return;
+    game.flash = Math.max(0, game.flash - dt);
+    if (game.phase === "show") {
+      game.stepTime += dt;
+      game.lit = game.stepTime < 0.4 ? game.sequence[game.showIndex] : -1;
+      if (game.stepTime >= 0.6) {
+        game.stepTime = 0;
+        game.showIndex += 1;
+        if (game.showIndex >= game.sequence.length) {
+          game.phase = "input";
+          game.inputIndex = 0;
+          game.lit = -1;
+        }
+      }
+    } else {
+      if (game.flash <= 0) game.lit = -1;
+      PADS.forEach((_, index) => {
+        if (pressed(`Digit${index + 1}`)) press(index);
+      });
+    }
+  };
+  game.click = (x, y) => {
+    PADS.forEach((pad, index) => {
+      if (Math.abs(x - pad.x) < PAD_HALF_W && Math.abs(y - pad.y) < PAD_HALF_H) press(index);
+    });
+  };
+  game.draw = (ctx) => {
+    ctx.fillStyle = "#050a18";
+    ctx.fillRect(0, 0, MINI_W, MINI_H);
+    PADS.forEach((pad, index) => {
+      ctx.globalAlpha = index === game.lit ? 1 : 0.3;
+      ctx.fillStyle = pad.color;
+      ctx.fillRect(pad.x - PAD_HALF_W, pad.y - PAD_HALF_H, PAD_HALF_W * 2, PAD_HALF_H * 2);
+    });
+    ctx.globalAlpha = 1;
+    const status = game.done ? "Wrong pad!" : game.phase === "show" ? "Watch the sequence" : "Your turn: press 1-4 or click";
+    drawHud(ctx, `${status}   Round ${game.sequence.length}   Score ${game.score}`);
+  };
+  return game;
+}
+
+function drawHud(ctx, text) {
+  ctx.fillStyle = "#cfe9ff";
+  ctx.font = "20px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(text, 16, 30);
+}
+
+function drawCentre(ctx, text) {
+  ctx.fillStyle = "rgba(2,3,10,0.75)";
+  ctx.fillRect(0, MINI_H / 2 - 36, MINI_W, 72);
+  ctx.fillStyle = "#7dffb2";
+  ctx.font = "bold 28px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(text, MINI_W / 2, MINI_H / 2 + 10);
+  ctx.textAlign = "left";
+}
+
+function makeTexture(THREE, width, height, draw) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext("2d"), width, height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function drawConsole(g, w, h, title) {
+  g.fillStyle = "#061225";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#00e5ff";
+  g.lineWidth = 8;
+  g.strokeRect(4, 4, w - 8, h - 8);
+  g.textAlign = "center";
+  g.fillStyle = "#7dffb2";
+  g.font = "bold 52px system-ui, sans-serif";
+  g.fillText(title, w / 2, h / 2 - 10);
+  g.fillStyle = "#7fc4ff";
+  g.font = "28px system-ui, sans-serif";
+  g.fillText("PRESS E OR CLICK TO PLAY", w / 2, h / 2 + 50);
+}
+
+function drawPlaque(g, w, h) {
+  g.fillStyle = "#1a1f2e";
+  g.fillRect(0, 0, w, h);
+  g.strokeStyle = "#c9a227";
+  g.lineWidth = 10;
+  g.strokeRect(6, 6, w - 12, h - 12);
+  g.fillStyle = "#f4e3a1";
+  g.textAlign = "center";
+  g.font = "bold 40px serif";
+  g.fillText("PAVIN STATION", w / 2, 80);
+  g.font = "26px serif";
+  g.fillText("Built by everyone who walked the arcade floor.", w / 2, 140);
+  g.fillText("Keep looking around.", w / 2, 185);
+}
+
+function buildCrew(THREE, suitColor) {
+  const group = new THREE.Group();
+  const suit = new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.7 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xd9a37f, roughness: 0.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.8 });
+  const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.75, 6, 12), dark);
+  legs.position.y = 0.55;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.55, 6, 12), suit);
+  torso.position.y = 1.25;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), skin);
+  head.position.y = 1.78;
+  group.add(legs, torso, head);
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.55, 4, 8), suit);
+    arm.position.set(side * 0.33, 1.2, 0);
+    group.add(arm);
+  }
+  group.traverse((object) => {
+    if (object.isMesh) object.castShadow = true;
+  });
+  return group;
+}
+
+function buildShip(THREE) {
+  const ship = new THREE.Group();
+  const hull = new THREE.MeshStandardMaterial({ color: 0xdfe8ff, metalness: 0.6, roughness: 0.35 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x12305a, metalness: 0.9, roughness: 0.1 });
+  const glow = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 3, 8, 16), hull);
+  body.rotation.x = Math.PI / 2;
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), glass);
+  cockpit.position.set(0, 0.35, -1.5);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(5, 0.08, 1.4), hull);
+  wing.position.set(0, 0, 0.4);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1, 1.2), hull);
+  fin.position.set(0, 0.5, 1.2);
+  ship.add(body, cockpit, wing, fin);
+  for (const x of [-0.45, 0.45]) {
+    const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.6, 12), hull);
+    engine.rotation.x = Math.PI / 2;
+    engine.position.set(x, 0, 2.2);
+    const flame = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16), glow);
+    flame.position.set(x, 0, 2.52);
+    ship.add(engine, flame);
+  }
+  return ship;
+}

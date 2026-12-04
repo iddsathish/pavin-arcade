@@ -19,6 +19,14 @@ export function buildNavGrid(half, obstacles, margin) {
   return { half, size, blocked };
 }
 
+// True when a circle of `radius` centred at (x, z) overlaps any solid box.
+export function blockedBy(solids, x, z, radius) {
+  return solids.some(
+    (box) =>
+      x + radius > box.minX && x - radius < box.maxX && z + radius > box.minZ && z - radius < box.maxZ
+  );
+}
+
 export function isWalkable(grid, x, z) {
   const i = Math.floor(x + grid.half);
   const j = Math.floor(z + grid.half);

@@ -1,6 +1,7 @@
 // A walkable 3D arcade room. Each cabinet launches its game when you press E or click its screen.
-import { buildNavGrid, findPath, isWalkable } from "./lab-nav.js";
-import { CHEMICALS, REACTIONS, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
+import { blockedBy } from "./lab-nav.js";
+import { CHEMICALS, REACTIONS, bottleLabel } from "./lab-chemistry.js";
+import { stationDefinition } from "./station.js";
 
 const ROOM = 30;
 const PLAYER_RADIUS = 0.35;
@@ -202,6 +203,7 @@ function buildTerminal(THREE, scene, position) {
   glow.position.set(0, 2, 1);
   group.add(desk, monitor, screen, glow);
   scene.add(group);
+  return group;
 }
 
 // Two arms in first person, parented to the scene and placed each frame in front of the camera.
@@ -522,17 +524,6 @@ function buildComputerPanel(games, launch) {
   };
 }
 
-// True when a player circle at (x, z) overlaps any solid box.
-function blockedBy(solids, x, z) {
-  return solids.some(
-    (box) =>
-      x + PLAYER_RADIUS > box.minX &&
-      x - PLAYER_RADIUS < box.maxX &&
-      z + PLAYER_RADIUS > box.minZ &&
-      z - PLAYER_RADIUS < box.maxZ
-  );
-}
-
 export function lobbyDefinition(games, onPlay) {
   return {
     title: "Arcade Room",
@@ -578,10 +569,11 @@ export function lobbyDefinition(games, onPlay) {
       });
 
       const arms = buildFirstPersonArms(THREE, scene);
-      buildTerminal(THREE, scene, TERMINAL);
+      const terminal = buildTerminal(THREE, scene, TERMINAL);
+      const computer = buildComputerPanel(games, launch);
 
-      // The portal on the left wall starts Racer 3D when you walk into it.
-      const portalGame = games.find((game) => game.title === "Racer 3D");
+      // The portal on the left wall opens the space station when you walk into it.
+      const portalGame = stationDefinition(() => onPlay(lobbyDefinition(games, onPlay)));
       const portal = new THREE.Group();
       portal.position.set(-ROOM + 1.5, 3, 0);
       portal.rotation.y = Math.PI / 2;
@@ -609,7 +601,6 @@ export function lobbyDefinition(games, onPlay) {
       const justPressed = (code) => keys.has(code) && !prevKeys.has(code);
       let nearest = null;
       let dragging = false;
-      let terminalOpen = false;
       let lastRobotLine = null;
 
       const talkTo = (robot) => {
@@ -634,6 +625,11 @@ export function lobbyDefinition(games, onPlay) {
           return;
         }
         const meshes = cabinets.flatMap((cabinet) => [cabinet.body, cabinet.screen]);
+        const terminalHit = raycaster.intersectObject(terminal, true)[0];
+        if (terminalHit) {
+          if (Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE) computer.open();
+          return;
+        }
         const hit = raycaster.intersectObjects(meshes, false)[0];
         if (!hit) return;
         const cabinet = cabinets.find((entry) => entry.body === hit.object || entry.screen === hit.object);
@@ -663,8 +659,16 @@ export function lobbyDefinition(games, onPlay) {
 
       return {
         update(dt, elapsed) {
-          const forwardInput = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
-          const strafeInput = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+          if (computer.isOpen()) {
+            if (justPressed("Escape") || justPressed("KeyE")) computer.close();
+            games.forEach((game, index) => {
+              if (index < 9 && justPressed(`Digit${index + 1}`)) launch(game);
+            });
+          }
+          const forwardInput = computer.isOpen()
+            ? 0
+            : (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+          const strafeInput = computer.isOpen() ? 0 : (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
           if (forwardInput || strafeInput) {
@@ -679,9 +683,9 @@ export function lobbyDefinition(games, onPlay) {
             let nextX = Math.min(ROOM - 2, Math.max(-ROOM + 2, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
-            if (!blockedBy(solids, nextX, player.z)) player.x = nextX;
+            if (!blockedBy(solids, nextX, player.z, PLAYER_RADIUS)) player.x = nextX;
             const nextZ = Math.min(ROOM - 2, Math.max(LAB_MIN_Z, player.z + moveZ * WALK_SPEED * dt));
-            if (!blockedBy(solids, player.x, nextZ)) player.z = nextZ;
+            if (!blockedBy(solids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
           }
 
           nearest = null;
@@ -698,32 +702,25 @@ export function lobbyDefinition(games, onPlay) {
             (robot) => Math.hypot(player.x - robot.group.position.x, player.z - robot.group.position.z) < TALK_RANGE
           ) ?? null;
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
-          if (justPressed("KeyE")) {
-            if (terminalOpen) terminalOpen = false;
-            else if (nearRobot) talkTo(nearRobot);
-            else if (nearTerminal) terminalOpen = true;
+          if (justPressed("KeyE") && !computer.isOpen()) {
+            if (nearRobot) talkTo(nearRobot);
+            else if (nearTerminal) computer.open();
             else if (nearest?.game) launch(nearest.game);
           }
-          if (terminalOpen) {
-            games.forEach((game, index) => {
-              if (index < 9 && justPressed(`Digit${index + 1}`)) launch(game);
-            });
-          }
-
           portalRing.rotation.z += dt * 0.8;
           lab.update(elapsed);
           const portalDistance = Math.hypot(player.x - portal.position.x, player.z - portal.position.z);
           if (portalGame && portalDistance < PORTAL_RANGE) launch(portalGame);
 
           let hudText;
-          if (terminalOpen) {
-            hudText = "Terminal: " + games.map((game, index) => `${index + 1} ${game.title}`).join("   ") + "   (E to close)";
+          if (computer.isOpen()) {
+            hudText = "Lab computer · click or number keys to launch · Esc to close";
           } else if (nearRobot) {
             hudText = lastRobotLine?.robot === nearRobot
               ? `${lastRobotLine.text}  (E for more)`
               : `Press E or click to talk to ${nearRobot.name}`;
           } else if (nearTerminal) {
-            hudText = "Press E to use the lab terminal";
+            hudText = "Press E or click the computer to use it";
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {
@@ -754,6 +751,7 @@ export function lobbyDefinition(games, onPlay) {
           renderer.domElement.removeEventListener("mousedown", onDown);
           window.removeEventListener("mouseup", onUp);
           window.removeEventListener("mousemove", onMove);
+          computer.remove();
         },
       };
     },
