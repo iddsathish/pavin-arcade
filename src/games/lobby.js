@@ -2,8 +2,10 @@
 const ROOM = 30;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
+const EXTRA_CABINETS = 4;
+const PORTAL_RANGE = 3;
 
-function screenTexture(THREE, title, category) {
+function screenTexture(THREE, title, category, action) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 320;
@@ -22,7 +24,7 @@ function screenTexture(THREE, title, category) {
   ctx.fillText(title, 256, 170);
   ctx.fillStyle = "#ffd166";
   ctx.font = "600 24px system-ui, sans-serif";
-  ctx.fillText("PRESS E TO PLAY", 256, 250);
+  ctx.fillText(action, 256, 250);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -33,9 +35,9 @@ export function lobbyDefinition(games, onPlay) {
     title: "Arcade Room",
     create(kit) {
       const { THREE, scene, camera, renderer, keys, hud, addGround } = kit;
-      addGround(ROOM * 4, 0x1b1d2e);
+      addGround(ROOM * 4, 0x0f1a3a);
 
-      const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x20243a, roughness: 0.9 });
+      const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1640, roughness: 0.9 });
       const addWall = (w, h, d, x, y, z) => {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMaterial);
         wall.position.set(x, y, z);
@@ -49,14 +51,17 @@ export function lobbyDefinition(games, onPlay) {
 
       const backZ = -ROOM + 3;
       const cabinetMaterial = new THREE.MeshStandardMaterial({ color: 0x151826, roughness: 0.5, metalness: 0.2 });
-      const cabinets = games.map((game, index) => {
-        const x = (index - (games.length - 1) / 2) * 9;
+      // Extra machines are placeholders with no game attached yet.
+      const slots = [...games, ...Array.from({ length: EXTRA_CABINETS }, () => null)];
+      const cabinets = slots.map((game, index) => {
+        const x = (index - (slots.length - 1) / 2) * 9;
         const group = new THREE.Group();
         group.position.set(x, 0, backZ);
         const body = new THREE.Mesh(new THREE.BoxGeometry(3, 4.2, 2), cabinetMaterial);
         body.position.y = 2.1;
         body.castShadow = true;
-        const texture = screenTexture(THREE, game.title, game.category);
+        const label = game ?? { title: "Coming Soon", category: "Arcade" };
+        const texture = screenTexture(THREE, label.title, label.category, game ? "PRESS E TO PLAY" : "NEW GAMES SOON");
         const screen = new THREE.Mesh(
           new THREE.PlaneGeometry(2.4, 1.6),
           new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.9 })
@@ -77,6 +82,22 @@ export function lobbyDefinition(games, onPlay) {
       avatar.castShadow = true;
       scene.add(avatar);
 
+      // The portal on the left wall starts Racer 3D when you walk into it.
+      const portalGame = games.find((game) => game.title === "Racer 3D");
+      const portal = new THREE.Group();
+      portal.position.set(-ROOM + 1.5, 3, 0);
+      portal.rotation.y = Math.PI / 2;
+      const portalRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.2, 0.18, 16, 48),
+        new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 2 })
+      );
+      const portalDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(2, 40),
+        new THREE.MeshBasicMaterial({ color: 0x3a1cff, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+      );
+      portal.add(portalRing, portalDisc, new THREE.PointLight(0x00e5ff, 6, 12));
+      scene.add(portal);
+
       const player = { x: 0, z: ROOM - 6, heading: Math.PI };
       let ePressed = false;
       let nearest = null;
@@ -92,7 +113,7 @@ export function lobbyDefinition(games, onPlay) {
         const hit = raycaster.intersectObjects(meshes, false)[0];
         if (!hit) return;
         const cabinet = cabinets.find((entry) => entry.body === hit.object || entry.screen === hit.object);
-        if (cabinet) launch(cabinet.game);
+        if (cabinet?.game) launch(cabinet.game);
       };
       renderer.domElement.addEventListener("click", onClick);
 
@@ -134,12 +155,16 @@ export function lobbyDefinition(games, onPlay) {
           }
 
           const ePress = keys.has("KeyE");
-          if (ePress && !ePressed && nearest) launch(nearest.game);
+          if (ePress && !ePressed && nearest?.game) launch(nearest.game);
           ePressed = ePress;
 
+          portalRing.rotation.z += dt * 0.8;
+          const portalDistance = Math.hypot(player.x - portal.position.x, player.z - portal.position.z);
+          if (portalGame && portalDistance < PORTAL_RANGE) launch(portalGame);
+
           hud.textContent = nearest
-            ? `Press E or click the screen to play ${nearest.game.title}`
-            : "Walk up to a cabinet · WASD / arrows to move";
+            ? (nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon")
+            : "Walk up to a cabinet, or into the portal · WASD / arrows to move";
 
           const target = new THREE.Vector3(player.x, 2, player.z);
           camera.position.lerp(new THREE.Vector3(player.x, 7, player.z + 10), Math.min(1, dt * 4));

@@ -12,6 +12,15 @@ const host = document.querySelector("#game-host");
 const playerTitle = document.querySelector("#player-title");
 const connection = document.querySelector("#connection");
 const categoryFilter = document.querySelector("#category-filter");
+const loader = document.querySelector("#loader");
+let loaderTimer = 0;
+
+function showLoader(title) {
+  loader.querySelector(".loader-title").textContent = title;
+  loader.hidden = false;
+  clearTimeout(loaderTimer);
+  loaderTimer = setTimeout(() => { loader.hidden = true; }, 1100);
+}
 
 let stopCurrent = null;
 
@@ -70,12 +79,15 @@ function openGame(game) {
   frame.src = "about:blank";
   frame.hidden = true;
   host.hidden = false;
+  showLoader(game.title);
   stopCurrent = runGame(game, host);
 }
 
 function closeGame(goHome = true) {
   stopCurrent?.();
   stopCurrent = null;
+  clearTimeout(loaderTimer);
+  loader.hidden = true;
   frame.src = "about:blank";
   if (goHome) {
     player.hidden = true;
