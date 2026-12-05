@@ -180,6 +180,94 @@ export const lunaWars = {
       }
       return ship.pilot;
     };
+    // The pilot select room: a big screen in front of the camera showing the roster and each player's pick.
+    const panelCanvas = document.createElement("canvas");
+    panelCanvas.width = 1280;
+    panelCanvas.height = 720;
+    const panelContext = panelCanvas.getContext("2d");
+    const panelTexture = new THREE.CanvasTexture(panelCanvas);
+    panelTexture.colorSpace = THREE.SRGBColorSpace;
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(18, 10.125), new THREE.MeshBasicMaterial({ map: panelTexture }));
+    panel.visible = false;
+    scene.add(panel);
+    let panelKey = "";
+    const cardColor = (index) => `hsl(${(index / ROSTER.length) * 360} 60% 30%)`;
+    const ringColors = ["#7fd8ff", "#ffb84d"];
+    const COLS = 12;
+    const drawSelectRoom = () => {
+      const key = `${phase}|${Math.ceil(countdown)}|${ships.map((s) => `${s.pilot}${s.locked ? "L" : ""}`).join(",")}`;
+      if (key === panelKey) return;
+      panelKey = key;
+      const ctx = panelContext;
+      const cellW = 80;
+      const cellH = 96;
+      const gridX = 40;
+      const gridY = 90;
+      ctx.fillStyle = "#05070f";
+      ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = "#e8f4ff";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("Bumble Boy Racing · Pick your pilot", 40, 60);
+      ROSTER.forEach(([name], index) => {
+        const x = gridX + (index % COLS) * cellW;
+        const y = gridY + Math.floor(index / COLS) * cellH;
+        ctx.fillStyle = cardColor(index);
+        ctx.fillRect(x + 3, y + 3, cellW - 6, cellH - 6);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "12px sans-serif";
+        ctx.fillText(name, x + 8, y + cellH - 12, cellW - 16);
+      });
+      ships.forEach((ship) => {
+        if (ship.pilot < 0) return;
+        const x = gridX + (ship.pilot % COLS) * cellW;
+        const y = gridY + Math.floor(ship.pilot / COLS) * cellH;
+        const seat = humans.indexOf(ship);
+        const color = ship.human ? ringColors[seat] : "#9aa4b8";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = ship.human ? 5 : 2;
+        ctx.strokeRect(x + 4, y + 4, cellW - 8, cellH - 8);
+        ctx.fillStyle = ship.human && ship.locked ? color : "#05070f";
+        ctx.fillRect(x + 4, y + 4, 40, 18);
+        ctx.fillStyle = ship.human && ship.locked ? "#05070f" : color;
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText(ship.human ? `P${seat + 1}` : "AI", x + 9, y + 18);
+      });
+      humans.forEach((human, seat) => {
+        const x = 1020;
+        const y = 90 + seat * 300;
+        const w = 230;
+        const h = 270;
+        ctx.fillStyle = "#101a2c";
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = ringColors[seat];
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = ringColors[seat];
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText(`P${seat + 1}`, x + 14, y + 34);
+        ctx.fillStyle = cardColor(human.pilot);
+        ctx.fillRect(x + 14, y + 50, w - 28, 14);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 26px sans-serif";
+        ctx.fillText(human.name, x + 14, y + 110, w - 28);
+        ctx.fillStyle = "#c8d6ff";
+        ctx.font = "20px sans-serif";
+        ctx.fillText(`Special: ${human.special}`, x + 14, y + 150, w - 28);
+        ctx.fillStyle = human.locked ? "#7dffb2" : "#9aa4b8";
+        ctx.font = "bold 20px sans-serif";
+        ctx.fillText(human.locked ? "LOCKED IN" : "Picking...", x + 14, y + 200);
+        ctx.fillStyle = "#9aa4b8";
+        ctx.font = "16px sans-serif";
+        const help = human.locked ? "Back key unlocks" : seat === 0 ? "A/D browse, Space locks" : "Left/Right browse, Enter locks";
+        ctx.fillText(help, x + 14, y + 240, w - 28);
+      });
+      ctx.fillStyle = "#e8f4ff";
+      ctx.font = "bold 24px sans-serif";
+      const footer = phase === "countdown" ? `Race starts in ${Math.ceil(countdown)}` : "Both pilots lock in to start the race";
+      ctx.fillText(footer, 40, 705);
+      panelTexture.needsUpdate = true;
+    };
+
     let phase = "select";
     let countdown = 0;
     let viewer = humans[0];
@@ -386,6 +474,15 @@ export const lunaWars = {
 
     // First person: the camera sits in the viewer's cockpit and their own hull is hidden.
     const updateCamera = () => {
+      if (phase === "select") {
+        for (const ship of ships) ship.mesh.visible = false;
+        panel.visible = true;
+        drawSelectRoom();
+        camera.position.set(0, 0, 12);
+        camera.lookAt(0, 0, 0);
+        return;
+      }
+      panel.visible = false;
       if (justPressed("KeyQ")) viewer = humans[(humans.indexOf(viewer) + 1) % humans.length];
       const living = humans.filter((human) => human.alive);
       if (living.length && !viewer.alive) viewer = living[0];
@@ -399,10 +496,6 @@ export const lunaWars = {
     const raceRow = (order) => (ship) => {
       const status = ship.alive ? `HP ${ship.hp}` : `respawn ${Math.ceil(ship.respawn)}s`;
       return `${ship.name} ${status} · Lap ${lapOf(ship)}/${LAPS} · Kills ${ship.kills} · Pos ${order.indexOf(ship) + 1}/${ships.length}`;
-    };
-    const selectRow = (human) => {
-      const state = human.locked ? "LOCKED" : "pick with left/right";
-      return `${human.name} (${human.special}) ${state}`;
     };
 
     return {
@@ -423,7 +516,7 @@ export const lunaWars = {
         updateCamera();
 
         if (phase === "select") {
-          hud.textContent = `Bumble Boy Racing · Pick your pilot | P1 ${selectRow(humans[0])} | P2 ${selectRow(humans[1])}`;
+          hud.textContent = "Bumble Boy Racing · Pick your pilot on the select screen";
         } else if (phase === "countdown") {
           hud.textContent = `Bumble Boy Racing · Starting in ${Math.ceil(countdown)}`;
         } else {
