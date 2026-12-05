@@ -90,6 +90,59 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
       robot.position.set(ROBOT_SEAT.x, 0.45, ROBOT_SEAT.z);
       scene.add(robot);
 
+      // Crew robots wander the open floor between random spots, stopping briefly at each one.
+      const CREW_AREA = { minX: -HALF_W + 1.5, maxX: HALF_W - 1.5, minZ: -5, maxZ: HALF_L - 1.5 };
+      const randomSpot = () => ({
+        x: CREW_AREA.minX + Math.random() * (CREW_AREA.maxX - CREW_AREA.minX),
+        z: CREW_AREA.minZ + Math.random() * (CREW_AREA.maxZ - CREW_AREA.minZ),
+      });
+      const crew = [
+        { x: -3, z: 2, accent: 0xffd166 },
+        { x: 3, z: 6, accent: 0x7dffb2 },
+      ].map((start) => {
+        const group = new THREE.Group();
+        const body = new THREE.Group();
+        const bodyMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.45, 4, 10), hullMat);
+        bodyMesh.position.y = 0.75;
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), hullMat);
+        headMesh.position.y = 1.4;
+        const lightMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.02), new THREE.MeshBasicMaterial({ color: start.accent }));
+        lightMesh.position.set(0, 1.42, 0.18);
+        body.add(bodyMesh, headMesh, lightMesh);
+        group.add(body);
+        group.position.set(start.x, 0, start.z);
+        group.traverse((object) => {
+          if (object.isMesh) object.castShadow = true;
+        });
+        scene.add(group);
+        return { group, body, target: randomSpot(), wait: Math.random() * 2 };
+      });
+      const CREW_SPEED = 1.6;
+      function walkCrew(walker, dt) {
+        const position = walker.group.position;
+        if (walker.wait > 0) {
+          walker.wait -= dt;
+          walker.body.position.y = 0;
+          return;
+        }
+        const dx = walker.target.x - position.x;
+        const dz = walker.target.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        const step = CREW_SPEED * dt;
+        walker.group.rotation.y = Math.atan2(dx, dz);
+        if (distance <= step) {
+          position.x = walker.target.x;
+          position.z = walker.target.z;
+          walker.target = randomSpot();
+          walker.wait = 1 + Math.random() * 3;
+          walker.body.position.y = 0;
+          return;
+        }
+        position.x += (dx / distance) * step;
+        position.z += (dz / distance) * step;
+        walker.body.position.y = Math.abs(Math.sin(time * 9)) * 0.05;
+      }
+
       const player = spawnAtHelm
         ? { x: 0, z: -4, yaw: 0 }
         : { x: DOOR.x, z: DOOR.z - 2.5, yaw: Math.PI };
@@ -119,6 +172,7 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
           time += dt;
           const pressed = (code) => keys.has(code) && !prevKeys.has(code);
           robot.children[2].material.emissiveIntensity = 0.5 + 0.5 * Math.sin(time * 4);
+          crew.forEach((walker) => walkCrew(walker, dt));
 
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
