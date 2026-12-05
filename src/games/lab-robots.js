@@ -29,20 +29,26 @@ export function buildChair(THREE, scene, x, z) {
   scene.add(chair);
 }
 
-// Each robot loops: wait, walk to a free target (a lab seat or an arcade cabinet), use it, then leave.
-// Targets are { kind: "seat" | "cabinet", x, z, angle }, and `angle` is the direction the robot faces.
-export function createRobotAI(robots, targets, navGrid) {
+// Each robot loops: wait, walk to a free target (a lab seat, an arcade cabinet, or a fuel target), use it, then leave.
+// Targets are { kind: "seat" | "cabinet" | "generator" | "reactor", x, z, angle, busy? }, and `angle` is the direction
+// the robot faces. A generator target supplies fuel, and a reactor target takes it. A robot carries fuel from one to
+// the other. `hooks` = { canUse(target), takeFuel(target) -> bool, pourFuel() -> bool } connects those to the game.
+export function createRobotAI(robots, targets, navGrid, hooks = {}) {
   const claimed = new Set();
   for (const robot of robots) {
-    robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null, stun: 0 };
+    robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null, stun: 0, carrying: false };
   }
 
   // Robots take turns: each dispatch waits for the last one to get going, and the nearest free target goes first.
   let nextDispatch = 0;
   function assign(robot, elapsed) {
     const here = robot.group.position;
+    const carrying = robot.ai.carrying;
     const order = targets
       .filter((target) => !claimed.has(target))
+      // Carrying robots only head for the reactor. Everyone else never does.
+      .filter((target) => (target.kind === "reactor") === carrying)
+      .filter((target) => !hooks.canUse || hooks.canUse(target))
       .map((target) => ({ target, distance: Math.hypot(target.x - here.x, target.z - here.z) }))
       .sort((a, b) => a.distance - b.distance)
       .map((entry) => entry.target);
@@ -60,6 +66,13 @@ export function createRobotAI(robots, targets, navGrid) {
       return;
     }
     robot.ai.timer = randomBetween(WAIT_TIME);
+  }
+
+  // Finishing a fuel target moves the fuel: a generator hands over a unit, and the reactor takes it.
+  function finishJob(robot) {
+    const { target } = robot.ai;
+    if (target.kind === "generator") robot.ai.carrying = Boolean(hooks.takeFuel?.(target));
+    else if (target.kind === "reactor" && robot.ai.carrying) robot.ai.carrying = !hooks.pourFuel?.();
   }
 
   function release(robot) {
@@ -118,14 +131,17 @@ export function createRobotAI(robots, targets, navGrid) {
           robot.body.position.y = 0;
           position.y = ai.target.kind === "seat" ? SEAT_HEIGHT : 0;
           ai.mode = "busy";
-          ai.timer = randomBetween(BUSY_TIME);
+          ai.timer = randomBetween(ai.target.busy ?? BUSY_TIME);
         }
       } else {
         ai.timer -= dt;
         // Arms reach forward and bob while the robot types or plays.
         const sway = Math.sin(elapsed * 6) * 0.12;
         robot.arms.forEach((arm) => (arm.rotation.x = -Math.PI / 2 + sway));
-        if (ai.timer <= 0) release(robot);
+        if (ai.timer <= 0) {
+          finishJob(robot);
+          release(robot);
+        }
       }
     }
   }

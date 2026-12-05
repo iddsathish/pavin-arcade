@@ -1182,11 +1182,41 @@ export function lobbyDefinition(games, onPlay) {
       ];
 
       const navGrid = buildNavGrid(ROOM, solids, 0.3);
+      // Fuel targets stand just in front of each generator and the reactor, so robots carry fuel from charge to core.
+      const fuelTargets = [
+        ...fuelRoom.generators.map((generator) => ({
+          kind: "generator",
+          x: generator.x,
+          z: generator.z - 1.4,
+          angle: 0,
+          busy: [2, 3],
+          generator,
+        })),
+        { kind: "reactor", x: REACTOR.x, z: REACTOR.z - 2.2, angle: 0, busy: [3, 4] },
+      ];
       const robotTargets = [
         ...lab.seats,
         ...cabinets.map((cabinet) => ({ kind: "cabinet", x: cabinet.x, z: backZ + 2.2, angle: Math.PI })),
+        ...fuelTargets,
       ];
-      const robotAI = createRobotAI(lab.robots, robotTargets, navGrid);
+      const robotAI = createRobotAI(lab.robots, robotTargets, navGrid, {
+        canUse: (target) => {
+          if (target.kind === "generator") return target.generator.charge >= 1;
+          if (target.kind === "reactor") return reactorFuel < REACTOR_MAX_FUEL;
+          return true;
+        },
+        takeFuel: (target) => {
+          if (target.generator.charge < 1) return false;
+          target.generator.charge -= 1;
+          return true;
+        },
+        pourFuel: () => {
+          if (reactorFuel >= REACTOR_MAX_FUEL) return false;
+          reactorFuel += 1;
+          notify(`A robot carried fuel into the reactor. Fuel ${reactorFuel}/${REACTOR_MAX_FUEL}.`, 4);
+          return true;
+        },
+      });
 
       // Chemistry: the beaker holds up to BEAKER_MAX chemical ids. Mixing shows the reaction for the current contents.
       const beakerContents = [];
