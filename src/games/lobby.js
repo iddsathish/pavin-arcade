@@ -873,6 +873,7 @@ export function lobbyDefinition(games, onPlay) {
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
           robotAI.update(dt, elapsed);
+          lab.update(elapsed);
           const airlockDistance = Math.hypot(player.x - airlockX, player.z);
           if (airlockDistance < AIRLOCK_RANGE) launch(airlockGame);
 
