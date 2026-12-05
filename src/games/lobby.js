@@ -41,6 +41,15 @@ const BENCHES = [
 ];
 // Chairs sit beside each laptop, offset from the bench centre so the robot faces the screen.
 const SEAT_OFFSET = { x: -0.9, z: 1.4 };
+// The reactor stands in the lab, clear of benches and robot starts.
+const REACTOR = { x: 11, z: 12 };
+const REACTOR_RANGE = 3;
+const REACTOR_READOUTS = [
+  "Core temperature 412 K, stable.",
+  "Coolant flow 98%, pumps nominal.",
+  "Output 84 MW into the arcade grid.",
+  "No warnings. Robot T-3 is logging the core again.",
+];
 const ROBOT_STARTS = [
   { name: "Robot K-1", x: 16, z: -4 },
   { name: "Robot V-2", x: 22, z: 16 },
@@ -391,6 +400,20 @@ function buildLab(THREE, scene) {
     }
   }
 
+  const reactorCore = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 1.2, roughness: 0.2 });
+  const housing = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.3, 2.4, 32), steel);
+  housing.position.set(REACTOR.x, 1.2, REACTOR.z);
+  housing.castShadow = true;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.6, 24), reactorCore);
+  core.position.set(REACTOR.x, 1.3, REACTOR.z);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.08, 12, 48), reactorCore);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(REACTOR.x, 2.45, REACTOR.z);
+  const reactorLight = new THREE.PointLight(0x00e5ff, 4, 9);
+  reactorLight.position.set(REACTOR.x, 2.2, REACTOR.z);
+  scene.add(housing, core, ring, reactorLight);
+  obstacles.push({ minX: REACTOR.x - 1.3, maxX: REACTOR.x + 1.3, minZ: REACTOR.z - 1.3, maxZ: REACTOR.z + 1.3 });
+
   const robots = ROBOT_STARTS.map((start) => {
     const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z });
     robot.group.position.set(start.x, 0, start.z);
@@ -407,6 +430,8 @@ function buildLab(THREE, scene) {
       beakerLiquid.color.setHex(hex);
     },
     update(elapsed) {
+      reactorCore.emissiveIntensity = 1.2 + Math.sin(elapsed * 4) * 0.4;
+      reactorLight.intensity = 4 + Math.sin(elapsed * 4) * 1.2;
       for (const led of leds) {
         const on = Math.sin(elapsed * 3 + led.phase) > -0.3;
         led.material.color.copy(on ? led.color : dimLed);
@@ -713,6 +738,11 @@ export function lobbyDefinition(games, onPlay) {
       };
       const beakerNames = () =>
         beakerContents.length ? beakerContents.map((id) => CHEMICALS.find((chem) => chem.id === id).name).join(", ") : "empty";
+      let readoutIndex = 0;
+      const readReactor = () => {
+        notify(REACTOR_READOUTS[readoutIndex % REACTOR_READOUTS.length], 6);
+        readoutIndex += 1;
+      };
 
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
       let prevKeys = new Set();
@@ -825,11 +855,13 @@ export function lobbyDefinition(games, onPlay) {
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
           const nearBottle = lab.bottles.find((bottle) => Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE) ?? null;
           const nearBench = Math.hypot(player.x - MIX_BENCH.x, player.z - MIX_BENCH.z) < BENCH_RANGE;
+          const nearReactor = Math.hypot(player.x - REACTOR.x, player.z - REACTOR.z) < REACTOR_RANGE;
           if (justPressed("KeyE") && !computer.isOpen()) {
             if (nearRobot) talkTo(nearRobot);
             else if (nearTerminal) computer.open();
             else if (nearBottle) addToBeaker(nearBottle.chem);
             else if (nearBench) mixBeaker();
+            else if (nearReactor) readReactor();
             else if (nearest?.game) launch(nearest.game);
           }
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
@@ -853,6 +885,8 @@ export function lobbyDefinition(games, onPlay) {
             hudText = notice && clock < notice.until ? notice.text : `Press E to add ${nearBottle.chem.name} to the beaker`;
           } else if (nearBench) {
             hudText = notice && clock < notice.until ? notice.text : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
+          } else if (nearReactor) {
+            hudText = notice && clock < notice.until ? notice.text : "Press E to read the reactor";
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {
