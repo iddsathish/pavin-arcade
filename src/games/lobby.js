@@ -1295,6 +1295,20 @@ export function lobbyDefinition(games, onPlay) {
         lab.setReactorDown(false);
         notify("Reactor restarted. The robots are back on shift.", 6);
       };
+      // The shadow entity cuts power every 2 to 4 minutes. Repair (step 2) will call restorePower.
+      let powerOut = false;
+      let outageTimer = 120 + Math.random() * 120;
+      let outageLeft = 0;
+      const startOutage = () => {
+        powerOut = true;
+        outageLeft = 25;
+        notify("Power cut. Something is in the wires.", 6);
+      };
+      const restorePower = () => {
+        powerOut = false;
+        outageTimer = 120 + Math.random() * 120;
+        notify("Power restored.", 4);
+      };
       const pourFuel = () => {
         const added = Math.min(carriedFuel, REACTOR_MAX_FUEL - reactorFuel);
         if (added <= 0) {
@@ -1742,17 +1756,28 @@ export function lobbyDefinition(games, onPlay) {
           labEffects.update(dt);
           debris.update(dt);
           fuelRoom.update(dt);
-          // Robots slump and their visors go dark when the reactor is down; stunned robots tilt and flash orange.
-          for (const robot of lab.robots) {
-            const off = reactorDown;
-            const stunned = robot.ai.stun > 0;
-            const targetTilt = off ? 1.25 : stunned ? 0.3 : 0;
-            robot.body.rotation.x += (targetTilt - robot.body.rotation.x) * Math.min(1, dt * 5);
-            robot.visorMaterial.color.setHex(off ? 0x1b2530 : stunned ? 0xff7a59 : 0x00e5ff);
+          if (powerOut) {
+            outageLeft -= dt;
+            if (outageLeft <= 0) restorePower();
+            if (Math.random() < dt * 0.8 && lab.robots.length) {
+              const spark = lab.robots[Math.floor(Math.random() * lab.robots.length)].group.position;
+              labEffects.spawn(new THREE.Vector3(spark.x, 1.6, spark.z), "fizz");
+            }
+          } else {
+            outageTimer -= dt;
+            if (outageTimer <= 0) startOutage();
           }
-          blackout += ((reactorDown ? 1 : 0) - blackout) * Math.min(1, dt * 1.5);
+          const dark = reactorDown || powerOut;
+          // Robots slump and their visors go dark when the reactor is down or power is cut; stunned robots tilt and flash orange.
+          for (const robot of lab.robots) {
+            const stunned = robot.ai.stun > 0;
+            const targetTilt = dark ? 1.25 : stunned ? 0.3 : 0;
+            robot.body.rotation.x += (targetTilt - robot.body.rotation.x) * Math.min(1, dt * 5);
+            robot.visorMaterial.color.setHex(dark ? 0x1b2530 : stunned ? 0xff7a59 : 0x00e5ff);
+          }
+          blackout += ((dark ? 1 : 0) - blackout) * Math.min(1, dt * 1.5);
           for (const { light, base } of litBase) light.intensity = base * (1 - 0.95 * blackout);
-          if (!reactorDown) {
+          if (!reactorDown && !powerOut) {
             robotAI.update(dt, elapsed);
             reactorDrain += dt;
             if (reactorDrain >= REACTOR_DRAIN_SECONDS) {
