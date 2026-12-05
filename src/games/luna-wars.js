@@ -1,10 +1,10 @@
-// Luna Wars Crazy Race Sim: ships race a looping lane through space and fire lasers at rivals ahead.
-// Two players share one keyboard. The first humans to finish three laps win, then the race restarts.
+// Bumble Boy Racing: ships race a looping route through space and fire lasers at rivals ahead.
+// The route is a guide, not a wall: ships can fly anywhere. Two players share one keyboard.
 const SAMPLES = 900;
 const LAPS = 3;
 const GATE_COUNT = 18;
-const LANE_LIMIT = 14;
-const HEIGHT_LIMIT = 7;
+const AI_LATERAL_RANGE = 11;
+const AI_HEIGHT_RANGE = 5;
 const CRUISE_SPEED = 26;
 const MIN_SPEED = 8;
 const MAX_SPEED = 48;
@@ -18,24 +18,43 @@ const RESPAWN_TIME = 3;
 const INVULN_TIME = 2;
 const AI_COUNT = 4;
 const RESTART_DELAY = 6;
-const HUMAN_COLORS = [0x00e5ff, 0xff3bd4];
-const AI_COLORS = [0x2ad16b, 0xf5a623, 0x8e44ad, 0xecf0f1];
+const COUNTDOWN_TIME = 3;
+// Pilots from the Universe Crazy roster: [name, special]. The boss Entity.exe is left out.
+const ROSTER = [
+  ["Bumble Boy", "Stinger Shot"], ["Robot Boy", "Coffee Rush"], ["Nova Fox", "Starburst"], ["Cinder Titan", "Groundquake"],
+  ["Glitch", "Phase Blink"], ["Tide Runner", "Tidal Wave"], ["Moss Hopper", "Tongue Lash"], ["Rex Rumble", "Fire Breath"],
+  ["Monkeyman", "Banana Peel"], ["Surface Lizard", "Tongue Lash"], ["Dune Piper", "Dust Devil"], ["Frostling", "Frost Nova"],
+  ["Shade Wraith", "Shadow Dash"], ["Pinwheel Pup", "Comet Chain"], ["Shell Beetle", "Shell Guard"], ["Gusty Glider", "Gale Gust"],
+  ["Ghost Boy", "Phantom Warp"], ["Mister Star", "Nova Shower"], ["Fleet Stubby", "Stubby Blitz"], ["Stickman", "Stick Dash"],
+  ["Larry", "Power Dash"], ["Bob", "Belly Slam"], ["Michael", "Visor Bolt"], ["Rand", "Chaos Burst"],
+  ["Robert", "Steel Charge"], ["Stately Bopper", "Top-Hat Slam"], ["Pew Stickman", "Laser Pew"], ["Liz", "Star Shower"],
+  ["Cindy", "Star Pop"], ["Munchy", "Snack Snatch"], ["Cryptokin", "Cryptic Rift"], ["Greg", "—"],
+  ["Birdew", "Flight"], ["Alieny", "Abduct Pulse"], ["DOPS", "Pulse Wave"], ["Secret Cartoon Guy", "Anvil Drop"],
+  ["Jingle Elf", "Candy Cane Sting"], ["Frosty Gent", "Snowball Sting"], ["Lost Apple", "Apple Core Slam"], ["Jim", "Chill Wave"],
+  ["Immy", "Spark Blink"], ["Pixel Pal", "Laser Pixel"], ["Flame Knight", "Flame Breath"], ["Frostbite", "Ice Wave"],
+  ["Shadow Cat", "Shadow Pounce"], ["Thunderbolt", "Lightning Dash"], ["Captain Claw", "Pincer Bite"], ["Astro Duck", "Quack Stars"],
+  ["Cyber Ninja", "Neon Blink"], ["Slime King", "Slime Bounce"], ["Rocket Pup", "Rocket Bark"], ["Magma Orb", "Magma Blast"],
+  ["Clockwork", "Gear Shot"], ["Cosmic Owl", "Star Swoop"], ["Neon Panda", "Bamboo Slam"], ["Pirate Bones", "Bone Chop"],
+  ["Cactus Jack", "Needle Volley"], ["Bubble Pop", "Bubble Surge"], ["Laser Bear", "Bear Beam"], ["Turbo Snail", "Shell Drift"],
+  ["Volt Bunny", "Volt Chain"], ["Golden Knight", "Royal Impact"], ["Cheese Wizard", "Fondue Boulder"], ["Disco Agent", "Disco Flash"],
+  ["Iron Beaver", "Timber Pound"], ["Star Jelly", "Jelly Pull"], ["Comet Kid", "Comet Dash"], ["Spooky Bat", "Night Swoop"],
+  ["Mega Toad", "Mega Tongue"], ["Galaxy Dragon", "Fire Breed"], ["Omega Bot", "Omega Rift"], ["Polar Pete", "Coffee Spill"]
+];
 const PLAYER_CONTROLS = [
   { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", up: "KeyR", down: "KeyF", fire: "Space" },
   { forward: "ArrowUp", back: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", up: "ShiftRight", down: "ControlRight", fire: "Enter" }
 ];
 
 const approach = (value, target, step) => (value < target ? Math.min(target, value + step) : Math.max(target, value - step));
-const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
 // How far route position `a` is ahead of `b`, in samples, wrapped to half a lap either way.
 const loopGap = (a, b) => ((((a - b) % SAMPLES) + SAMPLES * 1.5) % SAMPLES) - SAMPLES / 2;
 const sampleIndex = (route) => ((Math.floor(route) % SAMPLES) + SAMPLES) % SAMPLES;
 
 export const lunaWars = {
   id: "luna-wars",
-  title: "Luna Wars Crazy Race Sim",
+  title: "Bumble Boy Racing",
   category: "Racing",
-  tag: "Race a space loop against rival ships and fire lasers at anyone ahead. P1: WASD, R/F lift, Space fires. P2: arrows, Right Shift/Ctrl lift, Enter fires.",
+  tag: "Pick a Universe Crazy pilot, then race a space loop in first person and fire lasers at rivals. P1: A/D pick, Space locks, WASD drive, R/F lift, Space fires. P2: arrows pick, Enter locks, arrows drive, Right Shift/Ctrl lift, Enter fires. Q swaps the cockpit view between P1 and P2.",
   create(kit) {
     const { THREE, scene, camera, keys, hud } = kit;
     const UP = new THREE.Vector3(0, 1, 0);
@@ -102,9 +121,9 @@ export const lunaWars = {
     const explosionGeometry = new THREE.SphereGeometry(1, 12, 8);
     const explosionMaterial = new THREE.MeshBasicMaterial({ color: 0xffa640, transparent: true, opacity: 0.85 });
 
-    const makeShip = (name, color, controls) => {
+    const makeShip = (controls) => {
       const group = new THREE.Group();
-      const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.3 });
+      const paint = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 });
       const hull = new THREE.Mesh(hullGeometry, paint);
       const wings = new THREE.Mesh(wingGeometry, paint);
       wings.position.z = -0.6;
@@ -113,12 +132,15 @@ export const lunaWars = {
       group.add(hull, wings, engine);
       scene.add(group);
       return {
-        name,
-        color,
+        name: "",
+        special: "",
+        pilot: -1,
         controls,
         human: Boolean(controls),
+        locked: false,
         mesh: group,
-        laser: new THREE.MeshBasicMaterial({ color }),
+        paint,
+        laser: new THREE.MeshBasicMaterial(),
         route: 0,
         lateral: 0,
         height: 0,
@@ -134,11 +156,35 @@ export const lunaWars = {
       };
     };
     const ships = [
-      makeShip("P1", HUMAN_COLORS[0], PLAYER_CONTROLS[0]),
-      makeShip("P2", HUMAN_COLORS[1], PLAYER_CONTROLS[1]),
-      ...Array.from({ length: AI_COUNT }, (_, i) => makeShip(`AI ${i + 1}`, AI_COLORS[i % AI_COLORS.length], null))
+      makeShip(PLAYER_CONTROLS[0]),
+      makeShip(PLAYER_CONTROLS[1]),
+      ...Array.from({ length: AI_COUNT }, () => makeShip(null))
     ];
     const humans = ships.filter((ship) => ship.human);
+    const ais = ships.filter((ship) => !ship.human);
+    const applyPilot = (ship, index) => {
+      const [name, special] = ROSTER[index];
+      ship.pilot = index;
+      ship.name = name;
+      ship.special = special;
+      const color = new THREE.Color().setHSL(index / ROSTER.length, 0.75, 0.55);
+      ship.paint.color.copy(color);
+      ship.laser.color.copy(color);
+    };
+    // Next roster entry in direction `dir` that no other ship has picked.
+    const nextPilot = (ship, dir) => {
+      let index = ship.pilot;
+      for (let step = 0; step < ROSTER.length; step++) {
+        index = (index + dir + ROSTER.length) % ROSTER.length;
+        if (!ships.some((other) => other !== ship && other.pilot === index)) return index;
+      }
+      return ship.pilot;
+    };
+    let phase = "select";
+    let countdown = 0;
+    let viewer = humans[0];
+    let lastKeys = new Set();
+    const justPressed = (code) => keys.has(code) && !lastKeys.has(code);
     const projectiles = [];
     const explosions = [];
     const finishOrder = [];
@@ -164,7 +210,6 @@ export const lunaWars = {
       if (target.hp > 0) return;
       target.alive = false;
       target.respawn = RESPAWN_TIME;
-      target.mesh.visible = false;
       attacker.kills += 1;
       explode(target.mesh.position);
     };
@@ -182,7 +227,6 @@ export const lunaWars = {
         ship.invuln = 1.5;
         ship.cooldown = 0;
         ship.finished = false;
-        ship.mesh.visible = true;
         ship.ai.timer = 0;
         placeAt(ship.mesh, ship.route, ship.lateral, ship.height);
       });
@@ -200,8 +244,8 @@ export const lunaWars = {
       ai.timer -= dt;
       if (ai.timer <= 0) {
         ai.timer = 2 + Math.random() * 2.5;
-        ai.lateral = (Math.random() * 2 - 1) * (LANE_LIMIT - 3);
-        ai.height = (Math.random() * 2 - 1) * (HEIGHT_LIMIT - 2);
+        ai.lateral = (Math.random() * 2 - 1) * AI_LATERAL_RANGE;
+        ai.height = (Math.random() * 2 - 1) * AI_HEIGHT_RANGE;
         ai.speed = 30 + Math.random() * 12;
       }
       ship.v = approach(ship.v, ai.speed, 14 * dt);
@@ -232,7 +276,6 @@ export const lunaWars = {
           ship.lateral = 0;
           ship.height = 0;
           ship.v = CRUISE_SPEED;
-          ship.mesh.visible = true;
         }
         return;
       }
@@ -243,9 +286,9 @@ export const lunaWars = {
         const targetSpeed = throttle > 0 ? MAX_SPEED : throttle < 0 ? MIN_SPEED : CRUISE_SPEED;
         ship.v = approach(ship.v, targetSpeed, (throttle ? 22 : 6) * dt);
         const steer = (keys.has(c.right) ? 1 : 0) - (keys.has(c.left) ? 1 : 0);
-        ship.lateral = clamp(ship.lateral + steer * 18 * dt, LANE_LIMIT);
+        ship.lateral += steer * 18 * dt;
         const lift = (keys.has(c.up) ? 1 : 0) - (keys.has(c.down) ? 1 : 0);
-        ship.height = clamp(ship.height + lift * 12 * dt, HEIGHT_LIMIT);
+        ship.height += lift * 12 * dt;
         if (keys.has(c.fire) && ship.cooldown === 0) fire(ship);
       } else if (!ship.human) {
         updateAi(ship, dt);
@@ -265,15 +308,28 @@ export const lunaWars = {
     const standings = () => [...finishOrder, ...ships.filter((ship) => !ship.finished).sort((a, b) => b.route - a.route)];
     const lapOf = (ship) => Math.min(LAPS, Math.max(0, Math.floor(ship.route / SAMPLES)) + 1);
 
-    resetRace();
+    // Back to pilot selection: ships line up on the grid and AI rivals draw new pilots.
+    const enterSelect = () => {
+      phase = "select";
+      resetRace();
+      humans.forEach((human) => {
+        human.locked = false;
+      });
+      const taken = new Set(humans.map((human) => human.pilot));
+      for (const ship of ais) {
+        let index;
+        do {
+          index = Math.floor(Math.random() * ROSTER.length);
+        } while (taken.has(index));
+        taken.add(index);
+        applyPilot(ship, index);
+      }
+    };
+    applyPilot(humans[0], 0);
+    applyPilot(humans[1], 1);
+    enterSelect();
 
-    return {
-      update(dt) {
-        if (matchOver) {
-          restartTimer -= dt;
-          if (restartTimer <= 0) resetRace();
-        }
-
+    const updateRace = (dt) => {
         ships.forEach((ship) => updateShip(ship, dt));
 
         for (const shot of projectiles) {
@@ -309,26 +365,75 @@ export const lunaWars = {
           restartTimer = RESTART_DELAY;
         }
 
-        const focus = new THREE.Vector3();
-        humans.forEach((human) => focus.add(human.mesh.position));
-        focus.multiplyScalar(1 / humans.length);
-        const forward = path[sampleIndex(humans[0].route)].t;
-        const separation = humans[0].mesh.position.distanceTo(humans[1].mesh.position);
-        const desired = focus
-          .clone()
-          .addScaledVector(forward, -(18 + Math.min(30, separation * 0.6)))
-          .addScaledVector(UP, 6 + Math.min(10, separation * 0.2));
-        camera.position.lerp(desired, Math.min(1, dt * 4));
-        camera.lookAt(focus.clone().addScaledVector(forward, 8));
+    };
 
-        const order = standings();
-        const row = (ship) => {
-          const status = ship.alive ? `HP ${ship.hp}` : `respawn ${Math.ceil(ship.respawn)}s`;
-          return `${ship.name} ${status} · Lap ${lapOf(ship)}/${LAPS} · Kills ${ship.kills} · Pos ${order.indexOf(ship) + 1}/${ships.length}`;
-        };
-        const banner = matchOver ? ` · Race over, restarting in ${Math.ceil(restartTimer)}s` : "";
-        hud.textContent = `Luna Wars · ${humans.map(row).join(" | ")}${banner}`;
+    const updateSelect = () => {
+      for (const human of humans) {
+        const c = human.controls;
+        if (human.locked) {
+          if (justPressed(c.back)) human.locked = false;
+          continue;
+        }
+        if (justPressed(c.left)) applyPilot(human, nextPilot(human, -1));
+        if (justPressed(c.right)) applyPilot(human, nextPilot(human, 1));
+        if (justPressed(c.fire)) human.locked = true;
+      }
+      if (humans.every((human) => human.locked)) {
+        phase = "countdown";
+        countdown = COUNTDOWN_TIME;
+      }
+    };
+
+    // First person: the camera sits in the viewer's cockpit and their own hull is hidden.
+    const updateCamera = () => {
+      if (justPressed("KeyQ")) viewer = humans[(humans.indexOf(viewer) + 1) % humans.length];
+      const living = humans.filter((human) => human.alive);
+      if (living.length && !viewer.alive) viewer = living[0];
+      for (const ship of ships) ship.mesh.visible = ship.alive && ship !== viewer;
+
+      const frame = path[sampleIndex(viewer.route)];
+      camera.position.copy(viewer.mesh.position).addScaledVector(frame.t, 0.8).addScaledVector(UP, 0.4);
+      camera.lookAt(camera.position.clone().addScaledVector(frame.t, 30));
+    };
+
+    const raceRow = (order) => (ship) => {
+      const status = ship.alive ? `HP ${ship.hp}` : `respawn ${Math.ceil(ship.respawn)}s`;
+      return `${ship.name} ${status} · Lap ${lapOf(ship)}/${LAPS} · Kills ${ship.kills} · Pos ${order.indexOf(ship) + 1}/${ships.length}`;
+    };
+    const selectRow = (human) => {
+      const state = human.locked ? "LOCKED" : "pick with left/right";
+      return `${human.name} (${human.special}) ${state}`;
+    };
+
+    return {
+      update(dt) {
+        if (phase === "select") {
+          updateSelect();
+        } else if (phase === "countdown") {
+          countdown -= dt;
+          if (countdown <= 0) phase = "race";
+        } else {
+          updateRace(dt);
+          if (matchOver) {
+            restartTimer -= dt;
+            if (restartTimer <= 0) enterSelect();
+          }
+        }
+
+        updateCamera();
+
+        if (phase === "select") {
+          hud.textContent = `Bumble Boy Racing · Pick your pilot | P1 ${selectRow(humans[0])} | P2 ${selectRow(humans[1])}`;
+        } else if (phase === "countdown") {
+          hud.textContent = `Bumble Boy Racing · Starting in ${Math.ceil(countdown)}`;
+        } else {
+          const order = standings();
+          const banner = matchOver ? ` · Race over, pick pilots in ${Math.ceil(restartTimer)}s` : "";
+          hud.textContent = `Bumble Boy Racing · ${humans.map(raceRow(order)).join(" | ")}${banner}`;
+        }
+        lastKeys = new Set(keys);
       }
     };
   }
 };
+
