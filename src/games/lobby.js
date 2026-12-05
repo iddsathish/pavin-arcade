@@ -445,6 +445,39 @@ const OFFLINE_PAGES = {
   },
 };
 
+// A tiny teaching language for the lab computer. It only understands the commands below, so typed code cannot run anything else.
+const CODE_HELP = "Commands: print <text> · set NAME = <number> · add NAME <number> · show NAME";
+const CODE_SAMPLE = "# Try it: press Run\nset score = 0\nadd score 5\nadd score 10\nshow score\nprint Hello from the lab computer";
+
+export function runLabCode(source) {
+  const out = [];
+  const vars = {};
+  source.split("\n").forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const [cmd, ...rest] = line.split(/\s+/);
+    const args = rest.join(" ");
+    const numberOf = (text) => (/^-?\d+(\.\d+)?$/.test(text) ? Number(text) : null);
+    if (cmd === "print") {
+      out.push(args);
+    } else if (cmd === "set") {
+      const match = args.match(/^([a-zA-Z_]\w*)\s*=\s*(-?\d+(\.\d+)?)$/);
+      if (match) vars[match[1]] = Number(match[2]);
+      else out.push(`Line ${index + 1}: use set NAME = <number>`);
+    } else if (cmd === "add") {
+      const [name, amount] = rest;
+      if (!(name in vars) || numberOf(amount) === null) out.push(`Line ${index + 1}: use add NAME <number> for a set variable`);
+      else vars[name] += numberOf(amount);
+    } else if (cmd === "show") {
+      const name = rest[0];
+      out.push(name in vars ? `${name} = ${vars[name]}` : `Line ${index + 1}: ${name} is not set`);
+    } else {
+      out.push(`Line ${index + 1}: unknown command "${cmd}"`);
+    }
+  });
+  return out;
+}
+
 function buildComputerPanel(games, launch) {
   const root = document.createElement("div");
   root.style.cssText =
@@ -471,6 +504,29 @@ function buildComputerPanel(games, launch) {
 
   let tab = "arcade";
   let page = "home";
+  let codeText = CODE_SAMPLE;
+  let codeOutput = "";
+  const renderCode = () => {
+    const help = document.createElement("p");
+    help.textContent = CODE_HELP;
+    const editor = document.createElement("textarea");
+    editor.value = codeText;
+    editor.spellcheck = false;
+    editor.rows = 10;
+    editor.style.cssText =
+      "width:100%;box-sizing:border-box;background:#06101f;color:#9dffc4;border:1px solid #2d4a7a;border-radius:6px;padding:8px;font:14px ui-monospace,Consolas,monospace";
+    editor.oninput = () => {
+      codeText = editor.value;
+    };
+    const output = document.createElement("pre");
+    output.textContent = codeOutput;
+    output.style.cssText = "background:#06101f;border-radius:6px;padding:8px;min-height:60px;white-space:pre-wrap;margin-top:8px";
+    const run = button("Run", () => {
+      codeOutput = runLabCode(codeText).join("\n");
+      output.textContent = codeOutput;
+    });
+    content.append(help, editor, run, output);
+  };
   const renderArcade = () => {
     const note = document.createElement("p");
     note.textContent = "Pick a game to launch. You can also press its number key.";
@@ -516,9 +572,14 @@ function buildComputerPanel(games, launch) {
         tab = "browser";
         render();
       }),
+      button(tab === "code" ? "[Code]" : "Code", () => {
+        tab = "code";
+        render();
+      }),
       button("Close", () => close())
     );
     if (tab === "arcade") renderArcade();
+    else if (tab === "code") renderCode();
     else renderBrowser();
   };
   const open = () => {
@@ -532,6 +593,8 @@ function buildComputerPanel(games, launch) {
     open,
     close,
     isOpen: () => root.style.display === "block",
+    // Typing in the code editor must not close the panel or launch games from digit keys.
+    isTyping: () => document.activeElement?.tagName === "TEXTAREA",
     remove: () => root.remove(),
   };
 }
@@ -715,11 +778,13 @@ export function lobbyDefinition(games, onPlay) {
       return {
         update(dt, elapsed) {
           clock = elapsed;
-          if (computer.isOpen()) {
+          if (computer.isOpen() && !computer.isTyping()) {
             if (justPressed("Escape") || justPressed("KeyE")) computer.close();
             games.forEach((game, index) => {
               if (index < 9 && justPressed(`Digit${index + 1}`)) launch(game);
             });
+          } else if (computer.isOpen() && justPressed("Escape")) {
+            computer.close();
           }
           const forwardInput = computer.isOpen()
             ? 0
