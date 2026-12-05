@@ -13,7 +13,7 @@ const BENCH_RANGE = 2.6;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 4;
-const PORTAL_RANGE = 4.5;
+const AIRLOCK_RANGE = 4.5;
 const EYE_HEIGHT = 1.65;
 const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
@@ -672,21 +672,26 @@ export function lobbyDefinition(games, onPlay) {
       const terminal = buildTerminal(THREE, scene, TERMINAL);
       const computer = buildComputerPanel(games, launch);
 
-      // The portal on the left wall opens the space station when you walk into it.
-      const portalGame = stationDefinition(() => onPlay(lobbyDefinition(games, onPlay)));
-      const portal = new THREE.Group();
-      portal.position.set(-ROOM + 1.5, 3, 0);
-      portal.rotation.y = Math.PI / 2;
-      const portalRing = new THREE.Mesh(
-        new THREE.TorusGeometry(2.2, 0.18, 16, 48),
-        new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 2 })
+      // The airlock on the left wall connects the lab to the space station. Walking through it docks you there.
+      const airlockGame = stationDefinition(
+        () => onPlay(lobbyDefinition(games, onPlay)),
+        onPlay
       );
-      const portalDisc = new THREE.Mesh(
-        new THREE.CircleGeometry(2, 40),
-        new THREE.MeshBasicMaterial({ color: 0x3a1cff, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
-      );
-      portal.add(portalRing, portalDisc, new THREE.PointLight(0x00e5ff, 6, 12));
-      scene.add(portal);
+      const airlockX = -ROOM + 1.5;
+      const airlockFrame = new THREE.MeshStandardMaterial({ color: 0x3b4658, metalness: 0.5, roughness: 0.5 });
+      const airlockTrim = new THREE.MeshStandardMaterial({ color: 0x00c8e0, emissive: 0x00c8e0, emissiveIntensity: 1.2 });
+      const airlock = new THREE.Group();
+      for (const z of [-1.6, 1.6]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), airlockFrame);
+        post.position.set(airlockX, 2.1, z);
+        airlock.add(post);
+      }
+      const header = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 3.5), airlockTrim);
+      header.position.set(airlockX, 4.3, 0);
+      const airlockLight = new THREE.PointLight(0x00e5ff, 3, 8);
+      airlockLight.position.set(airlockX + 1, 3, 0);
+      airlock.add(header, airlockLight);
+      scene.add(airlock);
 
       const lab = buildLab(THREE, scene);
       // Everything the player cannot walk through: lab furniture, arcade cabinets, and the lab computer.
@@ -866,11 +871,8 @@ export function lobbyDefinition(games, onPlay) {
           }
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
-          portalRing.rotation.z += dt * 0.8;
-          lab.update(elapsed);
-          robotAI.update(dt, elapsed);
-          const portalDistance = Math.hypot(player.x - portal.position.x, player.z - portal.position.z);
-          if (portalGame && portalDistance < PORTAL_RANGE) launch(portalGame);
+          const airlockDistance = Math.hypot(player.x - airlockX, player.z);
+          if (airlockDistance < AIRLOCK_RANGE) launch(airlockGame);
 
           let hudText;
           if (computer.isOpen()) {
@@ -887,8 +889,8 @@ export function lobbyDefinition(games, onPlay) {
             hudText = notice && clock < notice.until ? notice.text : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
           } else if (nearReactor) {
             hudText = notice && clock < notice.until ? notice.text : "Press E to read the reactor";
-          } else if (portalGame && portalDistance < PORTAL_RANGE * 3) {
-            hudText = "Walk into the blue portal on the left wall to board the space station";
+          } else if (airlockDistance < AIRLOCK_RANGE * 3) {
+            hudText = "Walk through the airlock on the left wall to board the space station";
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {

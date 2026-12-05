@@ -1,9 +1,10 @@
-// A walkable space station behind the arcade portal. It opens with a docking cutscene, then has crew on
-// scripted routes, three consoles that run mini-games, two easter eggs, and a boss room. Humans and robots
-// live in separate rooms. Press E or click to interact.
+// A walkable space station reached through the arcade airlock. It opens with a docking cutscene, then has crew
+// on scripted routes, three consoles that run mini-games, two easter eggs, a boss room, and a flight cabinet
+// that launches a ship into open space. Humans and robots live in separate rooms. Press E or click to interact.
 import { blockedBy } from "./lab-nav.js";
 import { BOSSES, createBossFight } from "./bosses.js";
 import { loadWallet, earnCoins } from "./wallet.js";
+import { spaceFlightDefinition } from "./space-flight.js";
 
 const HALF = 40;
 const ROOM_EDGE = 10;
@@ -41,6 +42,7 @@ const PADS = [
   { x: 470, y: 290, color: "#4cc9f0" },
 ];
 const CRATE = { x: -30, z: 30 };
+const FLIGHT_CABINET = { x: 0, z: -36 };
 const PLAQUE_X = HALF - 0.06;
 const CREW_LINES = [
   "Keep clear of the ring while the reactor is warm.",
@@ -66,7 +68,8 @@ const ROBOT_LINE = "Robot Bay unit: 'Crew quarters are through the north door. T
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-export function stationDefinition(onExit) {
+// onLaunch(definition) starts another game. docked skips the cutscene when the player returns from a flight.
+export function stationDefinition(onExit, onLaunch, { docked = false } = {}) {
   return {
     title: "Pavin Station",
     create(kit) {
@@ -200,6 +203,22 @@ export function stationDefinition(onExit) {
       clickables.push(plaque);
 
       // Each room gets its own light so the partitions read clearly.
+      // Flight cabinet at the head of the station: a cabinet with a screen that launches the open-space flight.
+      const flightCabinet = new THREE.Group();
+      flightCabinet.position.set(FLIGHT_CABINET.x, 0, FLIGHT_CABINET.z);
+      const flightBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 1.4), metal);
+      flightBody.position.y = 1.2;
+      const flightScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.0, 1.1),
+        new THREE.MeshBasicMaterial({ map: makeTexture(THREE, 512, 256, (g, w, h) => drawConsole(g, w, h, "Flight Cabinet")) })
+      );
+      flightScreen.position.set(0, 1.7, 0.72);
+      flightScreen.userData.action = () => launchFlight();
+      flightBody.userData.action = () => launchFlight();
+      flightCabinet.add(flightBody, flightScreen);
+      scene.add(flightCabinet);
+      clickables.push(flightBody, flightScreen);
+
       for (const [x, z] of [[-25, -25], [25, -25], [-25, 25], [25, 25]]) {
         scene.add(new THREE.PointLight(0xdfeeff, 22, 26, 2).translateX(x).translateY(7).translateZ(z));
       }
@@ -329,6 +348,13 @@ export function stationDefinition(onExit) {
         setTimeout(onExit, 0);
       }
 
+      let flying = false;
+      function launchFlight() {
+        if (flying || !onLaunch) return;
+        flying = true;
+        setTimeout(() => onLaunch(spaceFlightDefinition(() => onLaunch(stationDefinition(onExit, onLaunch, { docked: true })))), 0);
+      }
+
       function openMini(make) {
         if (active) return;
         const game = make();
@@ -393,7 +419,7 @@ export function stationDefinition(onExit) {
         camera.lookAt(0, 3, ship.position.z - 4);
         bar.style.width = `${p * 100}%`;
         subtitle.firstChild.textContent =
-          p < 0.35 ? "UNDOCKING FROM THE ARCADE PORTAL" : p < 0.8 ? "APPROACHING PAVIN STATION" : "DOCKING IN PROGRESS";
+          p < 0.35 ? "UNDOCKING FROM THE ARCADE AIRLOCK" : p < 0.8 ? "APPROACHING PAVIN STATION" : "DOCKING IN PROGRESS";
         if (cutsceneTime > 0.3) skipHint.style.display = "inline";
         if (p >= 0.9) fade.style.opacity = String((p - 0.9) / 0.1);
         const skip = cutsceneTime > 0.3 && (pressed("Enter") || pressed("Space") || pressed("Escape"));
@@ -432,6 +458,7 @@ export function stationDefinition(onExit) {
             { x: CRATE.x, z: CRATE.z, range: INTERACT_RANGE, label: "Press E to look at the crate", act: () => showMessage(CRATE_MESSAGE) },
             { x: PLAQUE_X - 1.4, z: 0, range: INTERACT_RANGE, label: "Press E to read the plaque", act: () => showMessage(PLAQUE_MESSAGE) },
             { x: 0, z: HALF, range: INTERACT_RANGE, label: "Press E to undock back to the arcade", act: exit },
+            { x: FLIGHT_CABINET.x, z: FLIGHT_CABINET.z, range: INTERACT_RANGE, label: "Press E to fly the ship into open space", act: launchFlight },
             ...bossPads.map((pad) => ({
               x: pad.x,
               z: pad.z,
@@ -530,6 +557,13 @@ export function stationDefinition(onExit) {
       renderer.domElement.addEventListener("mousedown", onDown);
       window.addEventListener("mouseup", onUp);
       window.addEventListener("mousemove", onMove);
+
+      if (docked) {
+        // Coming back from a flight: skip the docking cutscene and stand in front of the flight cabinet.
+        endCutscene();
+        player.x = FLIGHT_CABINET.x;
+        player.z = FLIGHT_CABINET.z + 3;
+      }
 
       return {
         update(dt) {
