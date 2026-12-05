@@ -503,6 +503,8 @@ function buildLab(THREE, scene) {
   }
   smoke.visible = false;
   scene.add(smoke);
+  let reactorIsDown = false;
+  let venting = false;
 
   const robots = ROBOT_STARTS.map((start, index) => {
     const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z }, ROBOT_ACCENTS[index % ROBOT_ACCENTS.length]);
@@ -544,7 +546,12 @@ function buildLab(THREE, scene) {
       reactorCore.color.setHex(color);
       reactorCore.emissive.setHex(color);
       reactorLight.color.setHex(color);
-      smoke.visible = down;
+      reactorIsDown = down;
+      smoke.visible = reactorIsDown || venting;
+    },
+    setVenting(on) {
+      venting = on;
+      smoke.visible = reactorIsDown || venting;
     },
   };
 }
@@ -1305,6 +1312,10 @@ export function lobbyDefinition(games, onPlay) {
       const CARRY_RESPAWN_SECONDS = 20;
       const SPILL_RANGE = 1.6;
       const SPILL_STUN_SECONDS = 3;
+      const THROW_SPEED = 9;
+      const THROW_LIFT = 3.5;
+      const THROW_GRAVITY = 12;
+      let ventUntil = 0;
       let held = null;
       const carryPoint = () => ({ x: player.x - Math.sin(player.yaw) * 0.9, z: player.z - Math.cos(player.yaw) * 0.9 });
       const distanceTo = (target, x = player.x, z = player.z) => Math.hypot(x - target.x, z - target.z);
@@ -1321,18 +1332,70 @@ export function lobbyDefinition(games, onPlay) {
         item.respawnAt = clock + CARRY_RESPAWN_SECONDS;
         item.mesh.visible = false;
       };
+      const isPickable = (item) => (item.state === "home" || item.state === "floor") && distanceTo(item) < CARRY_RANGE;
+      const grab = (item) => {
+        item.state = "held";
+        held = item;
+        notify(`Picked up the ${item.name}. G drops it, T throws it.`, 3);
+      };
       const pickUp = () => {
-        const item = lab.carryables
-          .filter((candidate) => candidate.state === "home" || candidate.state === "floor")
-          .find((candidate) => distanceTo(candidate) < CARRY_RANGE);
+        const item = lab.carryables.find(isPickable);
         if (!item) {
           notify("Nothing close enough to pick up.", 2);
           return;
         }
-        item.state = "held";
-        held = item;
-        notify(`Picked up the ${item.name}. Press G to drop it.`, 3);
+        grab(item);
       };
+      // Peroxide and yeast only react together. Dropping either alone just uses it up.
+      const REACTOR_BONUS_INGREDIENTS = ["peroxide", "yeast"];
+      const REACTOR_BONUS_FUEL = 3_000_000_000_000;
+      const reactorIngredients = new Set();
+      const feedReactorIngredient = (item) => {
+        reactorIngredients.add(item.chem.id);
+        consumeItem(item);
+        if (!REACTOR_BONUS_INGREDIENTS.every((id) => reactorIngredients.has(id))) {
+          notify(`The ${item.name} hisses in the reactor. It needs ${REACTOR_BONUS_INGREDIENTS.filter((id) => !reactorIngredients.has(id)).map((id) => CHEMICALS.find((chem) => chem.id === id).name).join(" and ")} too.`, 5);
+          return;
+        }
+        reactorIngredients.clear();
+        ventUntil = clock + 8;
+        labEffects.spawn(new THREE.Vector3(REACTOR.x, 3, REACTOR.z), "foam");
+        carriedFuel += REACTOR_BONUS_FUEL;
+        notify(`Hydrogen peroxide and yeast reacted in the reactor. It smokes, and you get ${REACTOR_BONUS_FUEL.toLocaleString()} fuel!`, 8);
+      };
+      const throwHeld = () => {
+        const item = held;
+        held = null;
+        const point = carryPoint();
+        const forwardX = -Math.sin(player.yaw);
+        const forwardZ = -Math.cos(player.yaw);
+        placeItem(item, "thrown", point.x, CARRY_HOLD_HEIGHT, point.z);
+        item.vx = forwardX * THROW_SPEED;
+        item.vz = forwardZ * THROW_SPEED;
+        item.vy = THROW_LIFT;
+        notify(`Threw the ${item.name}.`, 2);
+      };
+      // Thrown items fly on a simple arc. They spill on a robot they hit or land on the floor.
+      const updateThrown = (dt) => {
+        for (const item of lab.carryables) {
+          if (item.state !== "thrown") continue;
+          item.vy -= THROW_GRAVITY * dt;
+          item.x = Math.max(-ROOM + 1, Math.min(ROOM - 1, item.x + item.vx * dt));
+          item.z = Math.max(-ROOM + 1, Math.min(ROOM - 1, item.z + item.vz * dt));
+          item.y += item.vy * dt;
+          const robot = lab.robots.find((candidate) => distanceTo(candidate.group.position, item.x, item.z) < SPILL_RANGE);
+          if (robot && item.y < 1.6) {
+            stunRobot(robot, SPILL_STUN_SECONDS);
+            labEffects.spawn(new THREE.Vector3(robot.group.position.x, 1.6, robot.group.position.z), "foam");
+            chat.say(robot.name, `Ow! The ${item.name} just hit me!`);
+            placeItem(item, "floor", robot.group.position.x, 0, robot.group.position.z);
+            continue;
+          }
+          if (item.y <= 0) placeItem(item, "floor", item.x, 0, item.z);
+          else item.mesh.position.set(item.x, item.y, item.z);
+        }
+      };
+
       const dropHeld = () => {
         const item = held;
         held = null;
@@ -1344,6 +1407,10 @@ export function lobbyDefinition(games, onPlay) {
           generator.charge += item.fuel;
           consumeItem(item);
           notify(`The ${item.name} fed the generator.`, 4);
+          return;
+        }
+        if (distanceTo(REACTOR) < REACTOR_RANGE && item.chem && REACTOR_BONUS_INGREDIENTS.includes(item.chem.id)) {
+          feedReactorIngredient(item);
           return;
         }
         if (distanceTo(REACTOR) < REACTOR_RANGE && reactorFuel < REACTOR_MAX_FUEL) {
@@ -1386,6 +1453,14 @@ export function lobbyDefinition(games, onPlay) {
         pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointer, camera);
+        const itemHit = lab.carryables.find(
+          (item) => (item.state === "home" || item.state === "floor") && raycaster.intersectObject(item.mesh, true).length > 0
+        );
+        if (itemHit && !held) {
+          if (isPickable(itemHit)) grab(itemHit);
+          else notify("Get closer to pick that up.", 2);
+          return;
+        }
         const robotHit = raycaster.intersectObjects(lab.robots.map((robot) => robot.group), true)[0];
         if (robotHit) {
           let node = robotHit.object;
@@ -1499,6 +1574,15 @@ export function lobbyDefinition(games, onPlay) {
             if (held) dropHeld();
             else pickUp();
           }
+          if (justPressed("KeyT") && held && !uiWasOpen && !fuelRun) throwHeld();
+          if (held?.kind === "laptop" && !uiWasOpen && !fuelRun) {
+            if (justPressed("Digit1")) throwHeld();
+            if (justPressed("Digit2")) {
+              notify(`Laptop diagnostics: reactor ${reactorStatus()}, fuel ${reactorFuel}/${REACTOR_MAX_FUEL}, you carry ${carriedFuel} fuel.`, 5);
+            }
+          }
+          updateThrown(dt);
+          lab.setVenting(clock < ventUntil);
           if (held) {
             const point = carryPoint();
             held.mesh.position.set(point.x, CARRY_HOLD_HEIGHT, point.z);
@@ -1560,7 +1644,7 @@ export function lobbyDefinition(games, onPlay) {
           } else if (held) {
             hudText = notice && clock < notice.until
               ? notice.text
-              : `Carrying the ${held.name} · G to drop on a generator, the reactor, a robot, or the floor`;
+              : `Carrying the ${held.name} · G drop · T throw${held.kind === "laptop" ? " · 1 throw · 2 diagnostics" : ""}`;
           } else if (nearRobot) {
             hudText = lastRobotLine?.robot === nearRobot
               ? `${lastRobotLine.text}  (E for more)`
