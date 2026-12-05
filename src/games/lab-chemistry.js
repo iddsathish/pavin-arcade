@@ -62,7 +62,7 @@ export function findReaction(ids) {
   );
 }
 
-function averageColor(ids) {
+export function averageColor(ids) {
   if (ids.length === 0) return 0x9fd8ff;
   let r = 0;
   let g = 0;

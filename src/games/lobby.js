@@ -1,6 +1,6 @@
 // A walkable 3D arcade room. Each cabinet launches its game when you press E or click its screen.
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
-import { CHEMICALS, REACTIONS, bottleLabel } from "./lab-chemistry.js";
+import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI } from "./lab-robots.js";
 
@@ -8,6 +8,8 @@ const ROOM = 30;
 const PLAYER_RADIUS = 0.35;
 const PLAY_TIME = [6, 12];
 const BEAKER_MAX = 4;
+const BOTTLE_RANGE = 2.2;
+const BENCH_RANGE = 2.6;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 4;
@@ -613,6 +615,42 @@ export function lobbyDefinition(games, onPlay) {
       ];
       const robotAI = createRobotAI(lab.robots, robotTargets, navGrid);
 
+      // Chemistry: the beaker holds up to BEAKER_MAX chemical ids. Mixing shows the reaction for the current contents.
+      const beakerContents = [];
+      const labEffects = createLabEffects(THREE, scene);
+      let clock = 0;
+      let notice = null;
+      const notify = (text, seconds = 5) => {
+        notice = { text, until: clock + seconds };
+      };
+      const setBeakerColor = () => lab.setLiquid(beakerContents.length ? averageColor(beakerContents) : 0x9fd8ff);
+      const addToBeaker = (chem) => {
+        if (beakerContents.includes(chem.id)) notify(`${chem.name} is already in the beaker.`);
+        else if (beakerContents.length >= BEAKER_MAX) notify("The beaker is full. Press Q at the bench to empty it.");
+        else {
+          beakerContents.push(chem.id);
+          setBeakerColor();
+          notify(`Added ${chem.name}.`);
+        }
+      };
+      const mixBeaker = () => {
+        if (beakerContents.length < 2) {
+          notify("Add at least two chemicals before mixing.");
+          return;
+        }
+        const reaction = findReaction(beakerContents);
+        lab.setLiquid(reaction.color);
+        if (reaction.effect) labEffects.spawn(lab.beakerTop, reaction.effect);
+        notify(`${reaction.title} ${reaction.text} ${reaction.robot}`, 10);
+      };
+      const emptyBeaker = () => {
+        beakerContents.length = 0;
+        setBeakerColor();
+        notify("Beaker emptied.");
+      };
+      const beakerNames = () =>
+        beakerContents.length ? beakerContents.map((id) => CHEMICALS.find((chem) => chem.id === id).name).join(", ") : "empty";
+
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
       let prevKeys = new Set();
       const justPressed = (code) => keys.has(code) && !prevKeys.has(code);
@@ -676,6 +714,7 @@ export function lobbyDefinition(games, onPlay) {
 
       return {
         update(dt, elapsed) {
+          clock = elapsed;
           if (computer.isOpen()) {
             if (justPressed("Escape") || justPressed("KeyE")) computer.close();
             games.forEach((game, index) => {
@@ -719,11 +758,17 @@ export function lobbyDefinition(games, onPlay) {
             (robot) => Math.hypot(player.x - robot.group.position.x, player.z - robot.group.position.z) < TALK_RANGE
           ) ?? null;
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
+          const nearBottle = lab.bottles.find((bottle) => Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE) ?? null;
+          const nearBench = Math.hypot(player.x - MIX_BENCH.x, player.z - MIX_BENCH.z) < BENCH_RANGE;
           if (justPressed("KeyE") && !computer.isOpen()) {
             if (nearRobot) talkTo(nearRobot);
             else if (nearTerminal) computer.open();
+            else if (nearBottle) addToBeaker(nearBottle.chem);
+            else if (nearBench) mixBeaker();
             else if (nearest?.game) launch(nearest.game);
           }
+          if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
+          labEffects.update(dt);
           portalRing.rotation.z += dt * 0.8;
           lab.update(elapsed);
           robotAI.update(dt, elapsed);
@@ -739,6 +784,10 @@ export function lobbyDefinition(games, onPlay) {
               : `Press E or click to talk to ${nearRobot.name}`;
           } else if (nearTerminal) {
             hudText = "Press E or click the computer to use it";
+          } else if (nearBottle) {
+            hudText = notice && clock < notice.until ? notice.text : `Press E to add ${nearBottle.chem.name} to the beaker`;
+          } else if (nearBench) {
+            hudText = notice && clock < notice.until ? notice.text : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {
@@ -770,6 +819,7 @@ export function lobbyDefinition(games, onPlay) {
           window.removeEventListener("mouseup", onUp);
           window.removeEventListener("mousemove", onMove);
           computer.remove();
+          labEffects.dispose();
         },
       };
     },
