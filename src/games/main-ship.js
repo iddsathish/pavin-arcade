@@ -2,6 +2,7 @@
 // manual flight. The robot pilot in the seat beside it can fly the ship on autopilot.
 import { blockedBy } from "./lab-nav.js";
 import { spaceFlightDefinition } from "./space-flight.js";
+import { buildSign, createChatFeed } from "./ambient-text.js";
 
 const HALF_W = 7;
 const HALF_L = 12;
@@ -90,6 +91,21 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
       robot.position.set(ROBOT_SEAT.x, 0.45, ROBOT_SEAT.z);
       scene.add(robot);
 
+      buildSign(THREE, scene, "HELM", { x: HELM.x, y: 2.2, z: HELM.z }, 1.6);
+      buildSign(THREE, scene, "ROBOT PILOT", { x: ROBOT_SEAT.x, y: 2.5, z: ROBOT_SEAT.z }, 2.2);
+      buildSign(THREE, scene, "EXIT", { x: DOOR.x, y: 3.2, z: DOOR.z }, 1.6);
+      const chat = createChatFeed();
+      const CREW_LINES = [
+        "Helm is clear, nothing on the scanners.",
+        "Who moved the spare cells?",
+        "The robot pilot keeps humming that song again.",
+        "Door seal holds. Good.",
+        "Shift change at the station in ten minutes.",
+        "Anyone want coffee from the galley?",
+      ];
+      let chatTimer = 4;
+      let chatIndex = 0;
+
       // Crew robots wander the open floor between random spots, stopping briefly at each one.
       const CREW_AREA = { minX: -HALF_W + 1.5, maxX: HALF_W - 1.5, minZ: -5, maxZ: HALF_L - 1.5 };
       const randomSpot = () => ({
@@ -97,8 +113,10 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
         z: CREW_AREA.minZ + Math.random() * (CREW_AREA.maxZ - CREW_AREA.minZ),
       });
       const crew = [
-        { x: -3, z: 2, accent: 0xffd166 },
-        { x: 3, z: 6, accent: 0x7dffb2 },
+        { name: "Crew C-1", x: -3, z: 2, accent: 0xffd166 },
+        { name: "Crew D-2", x: 3, z: 6, accent: 0x7dffb2 },
+        { name: "Crew E-5", x: -1, z: -2, accent: 0xff7ab8 },
+        { name: "Crew F-8", x: 4, z: 0, accent: 0xc9a7ff },
       ].map((start) => {
         const group = new THREE.Group();
         const body = new THREE.Group();
@@ -115,7 +133,7 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
           if (object.isMesh) object.castShadow = true;
         });
         scene.add(group);
-        return { group, body, target: randomSpot(), wait: Math.random() * 2 };
+        return { name: start.name, group, body, target: randomSpot(), wait: Math.random() * 2 };
       });
       const CREW_SPEED = 1.6;
       function walkCrew(walker, dt) {
@@ -173,6 +191,13 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
           const pressed = (code) => keys.has(code) && !prevKeys.has(code);
           robot.children[2].material.emissiveIntensity = 0.5 + 0.5 * Math.sin(time * 4);
           crew.forEach((walker) => walkCrew(walker, dt));
+          chatTimer -= dt;
+          if (chatTimer <= 0) {
+            const speaker = crew[chatIndex % crew.length];
+            chat.say(speaker.name, CREW_LINES[chatIndex % CREW_LINES.length]);
+            chatIndex += 1;
+            chatTimer = 8 + Math.random() * 6;
+          }
 
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
@@ -212,7 +237,9 @@ export function mainShipDefinition(onLeave, onLaunch, { spawnAtHelm = false } = 
             : "Main ship · WASD move · arrows turn · E to interact";
           prevKeys = new Set(keys);
         },
-        dispose() {},
+        dispose() {
+          chat.dispose();
+        },
       };
     },
   };

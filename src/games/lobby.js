@@ -3,6 +3,7 @@ import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI } from "./lab-robots.js";
+import { buildSign, createChatFeed } from "./ambient-text.js";
 import { SHOP_ITEMS, buyItem, loadWallet } from "./wallet.js";
 
 const ROOM = 30;
@@ -58,6 +59,19 @@ const ROBOT_STARTS = [
   { name: "Robot M-7", x: 16, z: -18 },
   { name: "Robot Q-9", x: 10, z: -15 },
   { name: "Robot T-3", x: 14, z: 10 },
+  { name: "Robot H-5", x: 24, z: 8 },
+  { name: "Robot S-6", x: 9, z: -4 },
+  { name: "Robot P-8", x: 18, z: -14 },
+  { name: "Robot L-2", x: 26, z: -6 },
+];
+const LAB_CHATTER = [
+  "Cabinet 3 needs a new joystick.",
+  "Who left the beaker full?",
+  "Reactor output steady, no alarms.",
+  "Has anyone seen Robot Q-9?",
+  "Shop prices went up. Again.",
+  "Bench 2 is free if you want it.",
+  "The arcade screens look brighter today.",
 ];
 
 function screenTexture(THREE, title, category, action) {
@@ -447,6 +461,10 @@ function buildLab(THREE, scene) {
     return robot;
   });
 
+  buildSign(THREE, scene, "REACTOR", { x: REACTOR.x, y: 3.6, z: REACTOR.z }, 2.2);
+  buildSign(THREE, scene, "CHEMISTRY", { x: MIX_BENCH.x, y: 2.5, z: MIX_BENCH.z }, 2.6);
+  buildSign(THREE, scene, "COMPUTER", { x: TERMINAL.x, y: 3.2, z: TERMINAL.z }, 2.2);
+
   return {
     robots,
     seats,
@@ -474,8 +492,34 @@ const OFFLINE_PAGES = {
     body: [
       "Welcome to the offline lab browser.",
       "Pavin Arcade runs without internet, so these pages are stored on this computer.",
+      "Type a page name in the address bar, or search for any word.",
     ],
-    links: ["chemistry", "robots", "factory"],
+    links: ["games", "chemistry", "robots", "crew", "shop", "ship", "controls", "about", "factory"],
+  },
+  about: {
+    title: "About Pavin Arcade",
+    body: [
+      "Pavin Arcade is an offline 3D arcade. No accounts, no downloads, no waiting.",
+      "Every game and page runs inside the app, so nothing needs a connection.",
+    ],
+    links: ["home"],
+  },
+  controls: {
+    title: "Controls",
+    body: [
+      "WASD move · arrow keys turn · drag the mouse to look.",
+      "E talks, uses a machine, or interacts. Q empties the beaker.",
+      "Esc closes the lab computer. Number keys launch games from the computer.",
+    ],
+    links: ["home"],
+  },
+  ship: {
+    title: "Main Ship",
+    body: [
+      "The main ship has a helm for manual flight and a seat for the robot pilot.",
+      "Crew walk the deck between the helm and the door, and talk to each other as they go.",
+    ],
+    links: ["home"],
   },
   chemistry: {
     title: "Chemistry Notes",
@@ -487,6 +531,7 @@ const OFFLINE_PAGES = {
     body: [
       "Robots walk the lab on their own and visit the arcade cabinets to play.",
       "Each robot picks a cabinet, plays for a while, then wanders off to the next one.",
+      "Press E or click a robot to hear what it has to say.",
     ],
     links: ["home"],
   },
@@ -555,7 +600,61 @@ function buildComputerPanel(games, launch) {
   };
 
   let tab = "arcade";
-  let page = "home";
+  // Each browser tab keeps its own back and forward history of addresses.
+  const browserTabs = [{ history: ["home"], index: 0 }];
+  let activeTab = 0;
+  const pageFor = (key) => {
+    if (key === "games") {
+      return { title: "Game Catalog", body: games.map((game) => `${game.title} · ${game.category}`), links: ["home"] };
+    }
+    if (key === "shop") {
+      return {
+        title: "Shop Prices",
+        body: SHOP_ITEMS.map((item) => `${item.name} · ${item.price} coins · ${item.note}`),
+        links: ["home"],
+      };
+    }
+    if (key === "crew") {
+      return {
+        title: "Crew Roster",
+        body: ROBOT_STARTS.map((robot) => `${robot.name} · works the lab and arcade cabinets`),
+        links: ["home"],
+      };
+    }
+    return OFFLINE_PAGES[key] ?? null;
+  };
+  const searchPage = (query) => {
+    const needle = query.toLowerCase();
+    const keys = [...Object.keys(OFFLINE_PAGES), "games", "shop", "crew"];
+    const matches = keys.filter((key) => {
+      const entry = pageFor(key);
+      return entry.title.toLowerCase().includes(needle) || entry.body.some((line) => line.toLowerCase().includes(needle));
+    });
+    return {
+      title: `Search: ${query}`,
+      body: matches.length ? [`${matches.length} page(s) found.`] : ["No pages match that search."],
+      links: matches,
+    };
+  };
+  const pageForAddress = (address) => {
+    if (address.startsWith("search:")) return searchPage(address.slice("search:".length));
+    return pageFor(address) ?? { title: "Page not found", body: [`No page called "${address}".`], links: ["home"] };
+  };
+  const resolveAddress = (text) => {
+    const key = text.trim().toLowerCase().replace(/^pavin:\/\//, "").replace(/\/+$/, "");
+    if (key === "") return "home";
+    if (pageFor(key)) return key;
+    return `search:${text.trim()}`;
+  };
+  const currentAddress = () => {
+    const tab = browserTabs[activeTab];
+    return tab.history[tab.index];
+  };
+  const navigate = (address) => {
+    const tab = browserTabs[activeTab];
+    tab.history = [...tab.history.slice(0, tab.index + 1), address];
+    tab.index = tab.history.length - 1;
+  };
   let codeText = CODE_SAMPLE;
   let codeOutput = "";
   const renderCode = () => {
@@ -588,14 +687,83 @@ function buildComputerPanel(games, launch) {
     });
   };
   const renderBrowser = () => {
-    const current = OFFLINE_PAGES[page];
-    const address = document.createElement("div");
-    address.textContent = `pavin://${page}`;
-    address.style.cssText = "background:#0b1630;border-radius:6px;padding:6px 10px;margin-bottom:10px;color:#7fc4ff";
+    const tab = browserTabs[activeTab];
+    const address = currentAddress();
+    const current = pageForAddress(address);
+
+    const tabStrip = document.createElement("div");
+    tabStrip.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px";
+    browserTabs.forEach((entry, index) => {
+      const label = pageForAddress(entry.history[entry.index]).title;
+      tabStrip.append(
+        button(index === activeTab ? `[${label}]` : label, () => {
+          activeTab = index;
+          render();
+        })
+      );
+    });
+    tabStrip.append(
+      button("+ New tab", () => {
+        browserTabs.push({ history: ["home"], index: 0 });
+        activeTab = browserTabs.length - 1;
+        render();
+      })
+    );
+    if (browserTabs.length > 1) {
+      tabStrip.append(
+        button("Close tab", () => {
+          browserTabs.splice(activeTab, 1);
+          activeTab = Math.min(activeTab, browserTabs.length - 1);
+          render();
+        })
+      );
+    }
+
+    const nav = document.createElement("div");
+    nav.style.cssText = "display:flex;gap:6px;align-items:center;margin-bottom:10px";
+    const back = button("◀", () => {
+      if (tab.index > 0) {
+        tab.index -= 1;
+        render();
+      }
+    });
+    const forward = button("▶", () => {
+      if (tab.index < tab.history.length - 1) {
+        tab.index += 1;
+        render();
+      }
+    });
+    back.disabled = tab.index === 0;
+    forward.disabled = tab.index >= tab.history.length - 1;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.spellcheck = false;
+    input.value = address.startsWith("search:") ? address.slice("search:".length) : `pavin://${address}`;
+    input.style.cssText =
+      "flex:1;min-width:0;background:#0b1630;color:#7fc4ff;border:1px solid #2d4a7a;border-radius:6px;padding:6px 10px;font:inherit";
+    const go = () => {
+      navigate(resolveAddress(input.value));
+      render();
+      content.querySelector("input")?.focus();
+    };
+    input.onkeydown = (event) => {
+      if (event.key === "Enter") go();
+    };
+    nav.append(
+      back,
+      forward,
+      button("Home", () => {
+        navigate("home");
+        render();
+      }),
+      input,
+      button("Go", go)
+    );
+
     const title = document.createElement("h3");
     title.textContent = current.title;
     title.style.cssText = "margin:4px 0 8px";
-    content.append(address, title);
+    content.append(tabStrip, nav, title);
     for (const line of current.body) {
       const paragraph = document.createElement("p");
       paragraph.textContent = line;
@@ -605,8 +773,8 @@ function buildComputerPanel(games, launch) {
     links.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
     for (const target of current.links) {
       links.append(
-        button(OFFLINE_PAGES[target].title, () => {
-          page = target;
+        button(pageForAddress(target).title, () => {
+          navigate(target);
           render();
         })
       );
@@ -681,7 +849,7 @@ function buildComputerPanel(games, launch) {
     close,
     isOpen: () => root.style.display === "block",
     // Typing in the code editor must not close the panel or launch games from digit keys.
-    isTyping: () => document.activeElement?.tagName === "TEXTAREA",
+    isTyping: () => ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName),
     remove: () => root.remove(),
   };
 }
@@ -765,6 +933,7 @@ export function lobbyDefinition(games, onPlay) {
       const arms = buildFirstPersonArms(THREE, scene);
       const terminal = buildTerminal(THREE, scene, TERMINAL);
       const computer = buildComputerPanel(games, launch);
+      const chat = createChatFeed();
 
       // The airlock on the left wall connects the lab to the space station. Walking through it docks you there.
       const airlockGame = stationDefinition(
@@ -850,6 +1019,8 @@ export function lobbyDefinition(games, onPlay) {
       let nearest = null;
       let dragging = false;
       let lastRobotLine = null;
+      let chatTimer = 5;
+      let chatIndex = 0;
 
       const talkTo = (robot) => {
         const line = ROBOT_LINES[robot.talks % ROBOT_LINES.length];
@@ -967,6 +1138,13 @@ export function lobbyDefinition(games, onPlay) {
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
           robotAI.update(dt, elapsed);
+          chatTimer -= dt;
+          if (chatTimer <= 0) {
+            const speaker = lab.robots[Math.floor(Math.random() * lab.robots.length)];
+            chat.say(speaker.name, LAB_CHATTER[chatIndex % LAB_CHATTER.length]);
+            chatIndex += 1;
+            chatTimer = 8 + Math.random() * 8;
+          }
           lab.update(elapsed);
           const airlockDistance = Math.hypot(player.x - airlockX, player.z);
           if (airlockDistance < AIRLOCK_RANGE) launch(airlockGame);
@@ -1019,6 +1197,7 @@ export function lobbyDefinition(games, onPlay) {
           window.removeEventListener("mouseup", onUp);
           window.removeEventListener("mousemove", onMove);
           computer.remove();
+          chat.dispose();
           labEffects.dispose();
         },
       };
