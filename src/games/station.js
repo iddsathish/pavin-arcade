@@ -68,8 +68,9 @@ const ROBOT_LINE = "Robot Bay unit: 'Crew quarters are through the north door. T
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-// onLaunch(definition) starts another game. docked skips the cutscene when the player returns from a flight.
-export function stationDefinition(onExit, onLaunch, { docked = false } = {}) {
+// onLaunch(definition) starts another game. docked returns from a flight to the cabinet.
+// skipCutscene enters from the lab airlock without the docking animation.
+export function stationDefinition(onExit, onLaunch, { docked = false, skipCutscene = false } = {}) {
   return {
     title: "Pavin Station",
     create(kit) {
@@ -559,10 +560,12 @@ export function stationDefinition(onExit, onLaunch, { docked = false } = {}) {
       window.addEventListener("mousemove", onMove);
 
       if (docked) {
-        // Coming back from a flight: skip the docking cutscene and stand in front of the flight cabinet.
+        // Coming back from a flight: stand in front of the flight cabinet.
         endCutscene();
         player.x = FLIGHT_CABINET.x;
         player.z = FLIGHT_CABINET.z + 3;
+      } else if (skipCutscene) {
+        endCutscene();
       }
 
       return {

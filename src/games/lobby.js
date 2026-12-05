@@ -675,7 +675,8 @@ export function lobbyDefinition(games, onPlay) {
       // The airlock on the left wall connects the lab to the space station. Walking through it docks you there.
       const airlockGame = stationDefinition(
         () => onPlay(lobbyDefinition(games, onPlay)),
-        onPlay
+        onPlay,
+        { skipCutscene: true }
       );
       const airlockX = -ROOM + 1.5;
       const airlockFrame = new THREE.MeshStandardMaterial({ color: 0x3b4658, metalness: 0.5, roughness: 0.5 });
