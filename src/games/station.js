@@ -11,7 +11,7 @@ const WALK_SPEED = 6;
 const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
 const INTERACT_RANGE = 4.2;
-const CUTSCENE_TIME = 6;
+const CUTSCENE_TIME = 4;
 const SHIP_START_Z = 92;
 const SHIP_END_Z = 18;
 const MINI_W = 640;
@@ -289,9 +289,9 @@ export function stationDefinition(onExit) {
         bar.style.width = `${p * 100}%`;
         subtitle.firstChild.textContent =
           p < 0.35 ? "UNDOCKING FROM THE ARCADE PORTAL" : p < 0.8 ? "APPROACHING PAVIN STATION" : "DOCKING IN PROGRESS";
-        if (cutsceneTime > 1) skipHint.style.display = "inline";
+        if (cutsceneTime > 0.3) skipHint.style.display = "inline";
         if (p >= 0.9) fade.style.opacity = String((p - 0.9) / 0.1);
-        const skip = cutsceneTime > 1 && (pressed("Enter") || pressed("Space") || pressed("Escape"));
+        const skip = cutsceneTime > 0.3 && (pressed("Enter") || pressed("Space") || pressed("Escape"));
         if (p >= 1 || skip) endCutscene();
       }
 
@@ -385,7 +385,7 @@ export function stationDefinition(onExit) {
       const pointer = new THREE.Vector2();
       const onClick = (event) => {
         if (phase === "cutscene") {
-          if (cutsceneTime > 1) endCutscene();
+          if (cutsceneTime > 0.3) endCutscene();
           return;
         }
         if (active) return;

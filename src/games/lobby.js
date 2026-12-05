@@ -13,7 +13,7 @@ const BENCH_RANGE = 2.6;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 4;
-const PORTAL_RANGE = 3;
+const PORTAL_RANGE = 4.5;
 const EYE_HEIGHT = 1.65;
 const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
@@ -887,6 +887,8 @@ export function lobbyDefinition(games, onPlay) {
             hudText = notice && clock < notice.until ? notice.text : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
           } else if (nearReactor) {
             hudText = notice && clock < notice.until ? notice.text : "Press E to read the reactor";
+          } else if (portalGame && portalDistance < PORTAL_RANGE * 3) {
+            hudText = "Walk into the blue portal on the left wall to board the space station";
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {
