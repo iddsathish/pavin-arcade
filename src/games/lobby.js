@@ -126,9 +126,14 @@ function drawSign(ctx, width, height) {
   ctx.lineWidth = 8;
   ctx.strokeRect(8, 8, width - 16, height - 16);
   ctx.fillStyle = "#00e5ff";
-  ctx.font = "bold 84px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  let size = 84;
+  ctx.font = `bold ${size}px system-ui, sans-serif`;
+  while (ctx.measureText("LABORATORY").width > width - 60 && size > 20) {
+    size -= 2;
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+  }
   ctx.fillText("LABORATORY", width / 2, height / 2);
 }
 

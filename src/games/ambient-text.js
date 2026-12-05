@@ -43,7 +43,10 @@ export function buildSign(THREE, scene, text, { x, y, z }, width = 2) {
   ctx.fillText(text, 256, 66);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false }));
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
+  );
+  sprite.renderOrder = 2;
   sprite.position.set(x, y, z);
   sprite.scale.set(width, width / 4, 1);
   scene.add(sprite);
