@@ -2,9 +2,17 @@
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { stationDefinition } from "./station.js";
-import { buildChair, createRobotAI } from "./lab-robots.js";
+import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
-import { SHOP_ITEMS, buyItem, loadWallet } from "./wallet.js";
+import {
+  FORGE_UNITS_PER_FUEL,
+  SHOP_ITEMS,
+  addForgedUnits,
+  buyItem,
+  currencyLabel,
+  forgeCurrency,
+  loadWallet,
+} from "./wallet.js";
 
 const ROOM = 30;
 const PLAYER_RADIUS = 0.35;
@@ -16,14 +24,21 @@ const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
 const EXTRA_CABINETS = 11;
 const CABINET_ROW_WIDTH = 54;
-// Fuel machines in the lab pay out one unit of fuel for each finished tap challenge.
-const FUEL_MACHINES = [
-  { x: 26, z: -6 },
-  { x: 26, z: 0 },
-  { x: 26, z: 6 },
-  { x: 26, z: 12 },
+// The fuel room sits south of the lab, through a doorway in the glass wall. Generators charge up on their own.
+const FUEL_ROOM_DOOR_FROM = 14;
+const FUEL_ROOM_DOOR_TO = 18;
+const FUEL_ROOM_MAX_Z = 44;
+const GENERATORS = [
+  { x: 17, z: 38 },
+  { x: 21, z: 38 },
+  { x: 25, z: 38 },
 ];
+const FORGE = { x: 11, z: 38 };
+const GENERATOR_MAX_CHARGE = 3;
+const GENERATOR_CHARGE_SECONDS = 45;
+const FORGE_FUEL_COST = 3;
 const FUEL_RANGE = 2.2;
+const FORGE_RANGE = 2.6;
 const FUEL_CHALLENGE_SECONDS = 8;
 const FUEL_TAPS_TO_WIN = 20;
 const REACTOR_MAX_FUEL = 10;
@@ -56,8 +71,8 @@ const BENCHES = [
 ];
 // Chairs sit beside each laptop, offset from the bench centre so the robot faces the screen.
 const SEAT_OFFSET = { x: -0.9, z: 1.4 };
-// The reactor stands in the lab, clear of benches and robot starts.
-const REACTOR = { x: 11, z: 12 };
+// The reactor stands in the fuel room, clear of the door, forge, and generators.
+const REACTOR = { x: 11, z: 34 };
 const REACTOR_RANGE = 3;
 const REACTOR_READOUTS = [
   "Core temperature 412 K, stable.",
@@ -165,6 +180,7 @@ function addLaptop(THREE, scene, x, y, z, screenMap, baseMaterial) {
   lid.add(shell, screen);
   laptop.add(base, lid);
   scene.add(laptop);
+  return laptop;
 }
 
 // The robot faces +z. `body` holds everything above the hover base so the AI can bob it while walking.
@@ -366,6 +382,7 @@ function buildLab(THREE, scene) {
   const laptopScreen = canvasTexture(THREE, 256, 160, drawCode);
   const flaskMaterial = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.35, roughness: 0.05 });
   const liquidMaterial = new THREE.MeshStandardMaterial({ color: 0x35ffa0, emissive: 0x11aa66, emissiveIntensity: 0.6 });
+  const laptops = [];
   for (const { x, z } of BENCHES) {
     const top = new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 1.6), benchMaterial);
     top.position.set(x, 1.0, z);
@@ -380,8 +397,10 @@ function buildLab(THREE, scene) {
         scene.add(leg);
       }
     }
-    addLaptop(THREE, scene, x - 0.9, 1.06, z, laptopScreen, laptopBase);
-    addLaptop(THREE, scene, x + 0.9, 1.06, z, laptopScreen, laptopBase);
+    for (const dx of [-0.9, 0.9]) {
+      const mesh = addLaptop(THREE, scene, x + dx, 1.06, z, laptopScreen, laptopBase);
+      laptops.push({ kind: "laptop", name: "laptop", fuel: 2, mesh, home: { x: x + dx, y: 1.06, z }, x: x + dx, y: 1.06, z, state: "home" });
+    }
     const seatX = x + SEAT_OFFSET.x;
     const seatZ = z + SEAT_OFFSET.z;
     buildChair(THREE, scene, seatX, seatZ);
@@ -435,7 +454,7 @@ function buildLab(THREE, scene) {
     bottle.add(body, tag);
     bottle.position.set(x, 1.0, SHELF.z);
     scene.add(bottle);
-    return { chem, x, z: SHELF.z };
+    return { chem, name: `${chem.name} bottle`, kind: "bottle", fuel: 1, mesh: bottle, home: { x, y: 1.0, z: SHELF.z }, x, y: 1.0, z: SHELF.z, state: "home" };
   });
 
   const machineMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1f2e, metalness: 0.6, roughness: 0.35 });
@@ -485,8 +504,6 @@ function buildLab(THREE, scene) {
   smoke.visible = false;
   scene.add(smoke);
 
-  for (const machine of FUEL_MACHINES) obstacles.push(buildFuelMachine(THREE, scene, machine));
-
   const robots = ROBOT_STARTS.map((start, index) => {
     const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z }, ROBOT_ACCENTS[index % ROBOT_ACCENTS.length]);
     robot.group.position.set(start.x, 0, start.z);
@@ -502,6 +519,7 @@ function buildLab(THREE, scene) {
     seats,
     obstacles,
     bottles,
+    carryables: [...laptops, ...bottles],
     beakerTop: new THREE.Vector3(MIX_BENCH.x, 1.95, MIX_BENCH.z),
     setLiquid(hex) {
       beakerLiquid.color.setHex(hex);
@@ -531,7 +549,7 @@ function buildLab(THREE, scene) {
   };
 }
 
-function buildFuelMachine(THREE, scene, { x, z }) {
+function buildGenerator(THREE, scene, { x, z }) {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
   const body = new THREE.Mesh(
@@ -546,9 +564,52 @@ function buildFuelMachine(THREE, scene, { x, z }) {
   light.position.set(-1.2, 2.2, 0);
   group.add(body, glass, light);
   scene.add(group);
-  buildSign(THREE, scene, "FUEL", { x, y: 3.3, z }, 1.8);
-  return { minX: x - 0.8, maxX: x + 0.8, minZ: z - 0.8, maxZ: z + 0.8 };
+  buildSign(THREE, scene, "GENERATOR", { x, y: 3.3, z }, 2.2);
+  return { x, z, charge: 0, obstacle: { minX: x - 0.8, maxX: x + 0.8, minZ: z - 0.8, maxZ: z + 0.8 } };
 }
+
+// The fuel room: generators along the back wall and the robot forge computer beside them.
+function buildFuelRoom(THREE, scene) {
+  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1640, roughness: 0.9 });
+  const glassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9fd8ff,
+    transparent: true,
+    opacity: 0.25,
+    roughness: 0.1,
+  });
+  const addPanel = (material, w, h, d, x, y, z) => {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    panel.position.set(x, y, z);
+    panel.receiveShadow = true;
+    scene.add(panel);
+  };
+  // Glass wall between the lab and fuel room, with a doorway at the middle.
+  addPanel(glassMaterial, FUEL_ROOM_DOOR_FROM - LAB_WALL_X, 7, 0.3, (LAB_WALL_X + FUEL_ROOM_DOOR_FROM) / 2, 3.5, ROOM);
+  addPanel(glassMaterial, ROOM - FUEL_ROOM_DOOR_TO, 7, 0.3, (ROOM + FUEL_ROOM_DOOR_TO) / 2, 3.5, ROOM);
+  addPanel(wallMaterial, 1, 8, FUEL_ROOM_MAX_Z - ROOM, LAB_WALL_X, 4, (ROOM + FUEL_ROOM_MAX_Z) / 2);
+  addPanel(wallMaterial, 1, 8, FUEL_ROOM_MAX_Z - ROOM, ROOM, 4, (ROOM + FUEL_ROOM_MAX_Z) / 2);
+  addPanel(wallMaterial, ROOM - LAB_WALL_X, 8, 1, (ROOM + LAB_WALL_X) / 2, 4, FUEL_ROOM_MAX_Z);
+
+  const light = new THREE.PointLight(0x7dffb2, 3, 16);
+  light.position.set(18, 5, 38);
+  scene.add(light);
+  buildSign(THREE, scene, "FUEL ROOM", { x: 18, y: 6.2, z: ROOM + 0.2 }, 2.6);
+
+  const generators = GENERATORS.map((spot) => buildGenerator(THREE, scene, spot));
+  const forge = buildTerminal(THREE, scene, FORGE);
+  buildSign(THREE, scene, "ROBOT FORGE", { x: FORGE.x, y: 3.2, z: FORGE.z }, 2.4);
+  return {
+    generators,
+    forgeObstacle: { minX: FORGE.x - 1.2, maxX: FORGE.x + 1.2, minZ: FORGE.z - 1.2, maxZ: FORGE.z + 1.2 },
+    update(dt) {
+      for (const generator of generators) {
+        generator.charge = Math.min(GENERATOR_MAX_CHARGE, generator.charge + dt / GENERATOR_CHARGE_SECONDS);
+      }
+    },
+    forge,
+  };
+}
+
 
 // The lab computer: a game list plus a browser that only opens pages stored in the app, because the app works offline.
 const OFFLINE_PAGES = {
@@ -673,9 +734,10 @@ function buildComputerPanel(games, launch) {
       return { title: "Game Catalog", body: games.map((game) => `${game.title} · ${game.category}`), links: ["home"] };
     }
     if (key === "shop") {
+      const wallet = loadWallet();
       return {
         title: "Shop Prices",
-        body: SHOP_ITEMS.map((item) => `${item.name} · ${item.price} coins · ${item.note}`),
+        body: SHOP_ITEMS.map((item) => `${item.name} · ${item.price} ${currencyLabel(wallet, item.currency)} · ${item.note}`),
         links: ["home"],
       };
     }
@@ -850,7 +912,9 @@ function buildComputerPanel(games, launch) {
   const renderShop = () => {
     const wallet = loadWallet();
     const balance = document.createElement("p");
-    balance.textContent = `Balance: ${wallet.coins} coins`;
+    balance.textContent = wallet.forged
+      ? `Balance: ${wallet.coins} coins · ${wallet.forged.units} ${wallet.forged.name}`
+      : `Balance: ${wallet.coins} coins`;
     balance.style.cssText = "font-weight:700;color:#ffd166";
     const message = document.createElement("p");
     message.style.cssText = "min-height:1.4em;color:#7dffb2";
@@ -864,7 +928,7 @@ function buildComputerPanel(games, launch) {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;gap:12px;margin-bottom:8px";
       const label = document.createElement("span");
-      label.textContent = `${item.name} · ${item.price} coins · ${item.note}`;
+      label.textContent = `${item.name} · ${item.price} ${currencyLabel(wallet, item.currency)} · ${item.note}`;
       label.style.cssText = "flex:1";
       const owned = wallet.owned.includes(item.id);
       const buy = button(owned ? "Owned" : "Buy", () => {
@@ -919,6 +983,78 @@ function buildComputerPanel(games, launch) {
   };
 }
 
+// The robot forge panel: spend carried fuel to forge a currency once, then convert more fuel into its units.
+function buildForgePanel({ getFuel, onForge, onConvert }) {
+  const root = document.createElement("div");
+  root.style.cssText =
+    "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92vw);" +
+    "background:rgba(4,10,22,0.96);border:1px solid #7dffb2;border-radius:10px;padding:16px;color:#cfe9ff;" +
+    "font:15px system-ui,sans-serif;display:none;z-index:50;box-shadow:0 0 40px rgba(125,255,178,0.25)";
+  document.body.appendChild(root);
+
+  const button = (label, onClick) => {
+    const element = document.createElement("button");
+    element.textContent = label;
+    element.style.cssText =
+      "background:#13203f;color:#cfe9ff;border:1px solid #2d4a7a;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;margin-right:8px";
+    element.onclick = onClick;
+    return element;
+  };
+  const line = (text) => {
+    const element = document.createElement("p");
+    element.textContent = text;
+    element.style.cssText = "margin:8px 0";
+    return element;
+  };
+
+  let feedback = null;
+  const render = (wallet) => {
+    root.replaceChildren();
+    const heading = line("Robot Forge");
+    heading.style.cssText = "font-weight:700;font-size:18px;color:#7dffb2;margin:0 0 10px";
+    root.append(heading, line(`Carried fuel: ${getFuel()}`));
+    if (wallet.forged) {
+      root.append(
+        line(`${wallet.forged.name}: ${wallet.forged.units} units. Each fuel converts into ${FORGE_UNITS_PER_FUEL} units.`),
+        button("Convert 1 fuel", () => {
+          feedback = onConvert();
+          render(wallet);
+        })
+      );
+    } else {
+      const input = document.createElement("input");
+      input.value = "Robo Credits";
+      input.maxLength = 20;
+      input.style.cssText = "background:#0b1428;color:#cfe9ff;border:1px solid #2d4a7a;border-radius:6px;padding:6px;font:inherit;margin:4px 0 8px;width:100%;box-sizing:border-box";
+      root.append(line("The robots can forge a new currency for fuel. Name it:"), input, button("Forge", () => {
+        feedback = onForge(input.value);
+        render(loadWallet());
+      }));
+    }
+    if (feedback) {
+      const note = line(feedback.message);
+      note.style.color = feedback.ok ? "#7dffb2" : "#ff7a8a";
+      root.append(note);
+    }
+    root.append(button("Close", () => close()));
+  };
+  const open = () => {
+    feedback = null;
+    root.style.display = "block";
+    render(loadWallet());
+  };
+  const close = () => {
+    root.style.display = "none";
+  };
+  return {
+    open,
+    close,
+    isOpen: () => root.style.display === "block",
+    isTyping: () => ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName),
+    remove: () => root.remove(),
+  };
+}
+
 export function lobbyDefinition(games, onPlay) {
   return {
     title: "Arcade Room",
@@ -936,7 +1072,8 @@ export function lobbyDefinition(games, onPlay) {
         scene.add(wall);
       };
       addWall(ROOM * 2, 8, 1, 0, 4, -ROOM);
-      addWall(ROOM * 2, 8, 1, 0, 4, ROOM);
+      // The south wall stops at the fuel room, so the glass wall there can have a doorway.
+      addWall(ROOM + LAB_WALL_X, 8, 1, (-ROOM + LAB_WALL_X) / 2, 4, ROOM);
       addWall(1, 8, ROOM * 2, -ROOM, 4, 0);
       addWall(1, 8, ROOM * 2, ROOM, 4, 0);
 
@@ -1024,11 +1161,17 @@ export function lobbyDefinition(games, onPlay) {
       scene.add(airlock);
 
       const lab = buildLab(THREE, scene);
+      const fuelRoom = buildFuelRoom(THREE, scene);
       // Everything the player cannot walk through: lab furniture, arcade cabinets, and the lab computer.
       const solids = [
         ...lab.obstacles,
         ...cabinets.map((cabinet) => ({ minX: cabinet.x - 1.5, maxX: cabinet.x + 1.5, minZ: backZ - 1, maxZ: backZ + 1 })),
         { minX: TERMINAL.x - 1.2, maxX: TERMINAL.x + 1.2, minZ: TERMINAL.z - 1.2, maxZ: TERMINAL.z + 1.2 },
+      ];
+      const playerSolids = [
+        ...solids,
+        ...fuelRoom.generators.map((generator) => generator.obstacle),
+        fuelRoom.forgeObstacle,
       ];
 
       const navGrid = buildNavGrid(ROOM, solids, 0.3);
@@ -1120,8 +1263,108 @@ export function lobbyDefinition(games, onPlay) {
         }
         fuelRun = null;
       };
+      // A generator stores up to GENERATOR_MAX_CHARGE on its own. E collects whole units, or starts a tap run when it is empty.
+      const useGenerator = (generator) => {
+        const whole = Math.floor(generator.charge);
+        if (whole < 1) {
+          startFuelRun();
+          return;
+        }
+        generator.charge -= whole;
+        carriedFuel += whole;
+        notify(`Collected ${whole} fuel from the generator. You carry ${carriedFuel}.`, 5);
+      };
+      const forgeNow = (rawName) => {
+        if (carriedFuel < FORGE_FUEL_COST) {
+          return { ok: false, message: `The forge needs ${FORGE_FUEL_COST} fuel. You carry ${carriedFuel}.` };
+        }
+        const name = rawName.trim().slice(0, 20) || "Robo Credits";
+        const result = forgeCurrency(loadWallet(), name, globalThis.localStorage);
+        if (result.ok) {
+          carriedFuel -= FORGE_FUEL_COST;
+          chat.say(lab.robots[0].name, `We forged ${name}. Spend it in the shop.`);
+        }
+        return result;
+      };
+      const convertFuel = () => {
+        const wallet = loadWallet();
+        if (!wallet.forged) return { ok: false, message: "Forge a currency first." };
+        if (carriedFuel < 1) return { ok: false, message: "You need 1 carried fuel to convert." };
+        addForgedUnits(wallet, FORGE_UNITS_PER_FUEL, globalThis.localStorage);
+        carriedFuel -= 1;
+        return { ok: true, message: `Converted 1 fuel into ${FORGE_UNITS_PER_FUEL} ${wallet.forged.name}.` };
+      };
+      const forgePanel = buildForgePanel({ getFuel: () => carriedFuel, onForge: forgeNow, onConvert: convertFuel });
 
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
+
+      // Carrying: G picks up a laptop or chemical bottle and G again drops it. Dropping into a generator or
+      // the reactor burns it as fuel. Dropping on a robot spills on it. Anywhere else it lands on the floor.
+      const CARRY_RANGE = 1.8;
+      const CARRY_HOLD_HEIGHT = 1.15;
+      const CARRY_RESPAWN_SECONDS = 20;
+      const SPILL_RANGE = 1.6;
+      const SPILL_STUN_SECONDS = 3;
+      let held = null;
+      const carryPoint = () => ({ x: player.x - Math.sin(player.yaw) * 0.9, z: player.z - Math.cos(player.yaw) * 0.9 });
+      const distanceTo = (target, x = player.x, z = player.z) => Math.hypot(x - target.x, z - target.z);
+      const placeItem = (item, state, x, y, z) => {
+        item.state = state;
+        item.x = x;
+        item.y = y;
+        item.z = z;
+        item.mesh.visible = true;
+        item.mesh.position.set(x, y, z);
+      };
+      const consumeItem = (item) => {
+        item.state = "gone";
+        item.respawnAt = clock + CARRY_RESPAWN_SECONDS;
+        item.mesh.visible = false;
+      };
+      const pickUp = () => {
+        const item = lab.carryables
+          .filter((candidate) => candidate.state === "home" || candidate.state === "floor")
+          .find((candidate) => distanceTo(candidate) < CARRY_RANGE);
+        if (!item) {
+          notify("Nothing close enough to pick up.", 2);
+          return;
+        }
+        item.state = "held";
+        held = item;
+        notify(`Picked up the ${item.name}. Press G to drop it.`, 3);
+      };
+      const dropHeld = () => {
+        const item = held;
+        held = null;
+        const point = carryPoint();
+        const generator = fuelRoom.generators.find(
+          (candidate) => distanceTo(candidate) < FUEL_RANGE && candidate.charge + item.fuel <= GENERATOR_MAX_CHARGE
+        );
+        if (generator) {
+          generator.charge += item.fuel;
+          consumeItem(item);
+          notify(`The ${item.name} fed the generator.`, 4);
+          return;
+        }
+        if (distanceTo(REACTOR) < REACTOR_RANGE && reactorFuel < REACTOR_MAX_FUEL) {
+          const added = Math.min(item.fuel, REACTOR_MAX_FUEL - reactorFuel);
+          reactorFuel += added;
+          consumeItem(item);
+          notify(`The ${item.name} went into the reactor. Fuel ${reactorFuel}/${REACTOR_MAX_FUEL}.`, 5);
+          return;
+        }
+        const robot = lab.robots.find((candidate) => distanceTo(candidate.group.position, point.x, point.z) < SPILL_RANGE);
+        if (robot) {
+          stunRobot(robot, SPILL_STUN_SECONDS);
+          labEffects.spawn(new THREE.Vector3(robot.group.position.x, 1.6, robot.group.position.z), "foam");
+          chat.say(robot.name, `Hey! The ${item.name} just spilled all over me!`);
+          placeItem(item, "floor", robot.group.position.x, 0, robot.group.position.z);
+          notify(`You spilled the ${item.name} on ${robot.name}.`, 4);
+          return;
+        }
+        placeItem(item, "floor", point.x, 0, point.z);
+        notify(`Dropped the ${item.name} on the floor.`, 3);
+      };
       let prevKeys = new Set();
       const justPressed = (code) => keys.has(code) && !prevKeys.has(code);
       let nearest = null;
@@ -1187,6 +1430,8 @@ export function lobbyDefinition(games, onPlay) {
       return {
         update(dt, elapsed) {
           clock = elapsed;
+          // Panels pause movement and E, so E closing a panel cannot also reopen one.
+          const uiWasOpen = computer.isOpen() || forgePanel.isOpen();
           if (computer.isOpen() && !computer.isTyping()) {
             if (justPressed("Escape") || justPressed("KeyE")) computer.close();
             games.forEach((game, index) => {
@@ -1195,10 +1440,13 @@ export function lobbyDefinition(games, onPlay) {
           } else if (computer.isOpen() && justPressed("Escape")) {
             computer.close();
           }
-          const forwardInput = computer.isOpen()
+          if (forgePanel.isOpen() && !forgePanel.isTyping() && (justPressed("Escape") || justPressed("KeyE"))) {
+            forgePanel.close();
+          }
+          const forwardInput = uiWasOpen
             ? 0
             : (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
-          const strafeInput = computer.isOpen() ? 0 : (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+          const strafeInput = uiWasOpen ? 0 : (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
           if (forwardInput || strafeInput) {
@@ -1210,12 +1458,18 @@ export function lobbyDefinition(games, onPlay) {
             const moveX = -sin * f + cos * s;
             const moveZ = -cos * f - sin * s;
             // Move one axis at a time so the player slides along furniture instead of sticking.
-            let nextX = Math.min(ROOM - 2, Math.max(-ROOM + 2, player.x + moveX * WALK_SPEED * dt));
+            const inFuelRoom = player.z > ROOM - 1;
+            const inFuelDoor = player.x > FUEL_ROOM_DOOR_FROM && player.x < FUEL_ROOM_DOOR_TO;
+            const minX = inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
+            let nextX = Math.min(ROOM - 2, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
-            if (!blockedBy(solids, nextX, player.z, PLAYER_RADIUS)) player.x = nextX;
-            const nextZ = Math.min(ROOM - 2, Math.max(LAB_MIN_Z, player.z + moveZ * WALK_SPEED * dt));
-            if (!blockedBy(solids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
+            if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS)) player.x = nextX;
+            // The glass wall blocks the lab's south edge except at the fuel room doorway.
+            const minZ = inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
+            const maxZ = inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
+            const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
+            if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
           }
 
           nearest = null;
@@ -1232,15 +1486,32 @@ export function lobbyDefinition(games, onPlay) {
             (robot) => Math.hypot(player.x - robot.group.position.x, player.z - robot.group.position.z) < TALK_RANGE
           ) ?? null;
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
-          const nearBottle = lab.bottles.find((bottle) => Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE) ?? null;
-          const nearFuel = FUEL_MACHINES.find((machine) => Math.hypot(player.x - machine.x, player.z - machine.z) < FUEL_RANGE) ?? null;
+          const nearBottle = lab.bottles.find(
+            (bottle) => bottle.state === "home" && Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE
+          ) ?? null;
+          const nearGenerator = fuelRoom.generators.find(
+            (generator) => Math.hypot(player.x - generator.x, player.z - generator.z) < FUEL_RANGE
+          ) ?? null;
+          const nearForge = Math.hypot(player.x - FORGE.x, player.z - FORGE.z) < FORGE_RANGE;
           const nearBench = Math.hypot(player.x - MIX_BENCH.x, player.z - MIX_BENCH.z) < BENCH_RANGE;
           const nearReactor = Math.hypot(player.x - REACTOR.x, player.z - REACTOR.z) < REACTOR_RANGE;
-          if (justPressed("KeyE") && !computer.isOpen() && !fuelRun) {
+          if (justPressed("KeyG") && !uiWasOpen && !fuelRun) {
+            if (held) dropHeld();
+            else pickUp();
+          }
+          if (held) {
+            const point = carryPoint();
+            held.mesh.position.set(point.x, CARRY_HOLD_HEIGHT, point.z);
+          }
+          for (const item of lab.carryables) {
+            if (item.state === "gone" && clock >= item.respawnAt) placeItem(item, "home", item.home.x, item.home.y, item.home.z);
+          }
+          if (justPressed("KeyE") && !uiWasOpen && !fuelRun) {
             if (nearRobot) talkTo(nearRobot);
             else if (nearTerminal) computer.open();
             else if (nearBottle) addToBeaker(nearBottle.chem);
-            else if (nearFuel) startFuelRun();
+            else if (nearGenerator) useGenerator(nearGenerator);
+            else if (nearForge) forgePanel.open();
             else if (nearBench && carriedFuel > 0) pourFuel();
             else if (nearBench) mixBeaker();
             else if (nearReactor && reactorDown) restartReactor();
@@ -1253,6 +1524,7 @@ export function lobbyDefinition(games, onPlay) {
           }
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
+          fuelRoom.update(dt);
           if (!reactorDown) {
             robotAI.update(dt, elapsed);
             reactorDrain += dt;
@@ -1283,6 +1555,12 @@ export function lobbyDefinition(games, onPlay) {
             hudText = `TAP SPACE ${fuelRun.taps}/${FUEL_TAPS_TO_WIN} · ${Math.max(0, Math.ceil(fuelRun.end - clock))}s left`;
           } else if (computer.isOpen()) {
             hudText = "Lab computer · click or number keys to launch · Esc to close";
+          } else if (forgePanel.isOpen()) {
+            hudText = "Robot forge · Esc to close";
+          } else if (held) {
+            hudText = notice && clock < notice.until
+              ? notice.text
+              : `Carrying the ${held.name} · G to drop on a generator, the reactor, a robot, or the floor`;
           } else if (nearRobot) {
             hudText = lastRobotLine?.robot === nearRobot
               ? `${lastRobotLine.text}  (E for more)`
@@ -1291,8 +1569,15 @@ export function lobbyDefinition(games, onPlay) {
             hudText = "Press E or click the computer to use it";
           } else if (nearBottle) {
             hudText = notice && clock < notice.until ? notice.text : `Press E to add ${nearBottle.chem.name} to the beaker`;
-          } else if (nearFuel) {
-            hudText = notice && clock < notice.until ? notice.text : "Press E, then tap SPACE to earn fuel";
+          } else if (nearGenerator) {
+            const whole = Math.floor(nearGenerator.charge);
+            hudText = notice && clock < notice.until
+              ? notice.text
+              : whole >= 1
+                ? `Press E to collect ${whole} fuel from the generator`
+                : `Generator charging ${nearGenerator.charge.toFixed(1)}/${GENERATOR_MAX_CHARGE} · press E to tap SPACE for fuel`;
+          } else if (nearForge) {
+            hudText = notice && clock < notice.until ? notice.text : `Press E to use the robot forge · carrying ${carriedFuel} fuel`;
           } else if (nearBench) {
             hudText = notice && clock < notice.until
               ? notice.text
@@ -1334,6 +1619,7 @@ export function lobbyDefinition(games, onPlay) {
           window.removeEventListener("mouseup", onUp);
           window.removeEventListener("mousemove", onMove);
           computer.remove();
+          forgePanel.remove();
           chat.dispose();
           labEffects.dispose();
         },

@@ -32,7 +32,7 @@ export function buildChair(THREE, scene, x, z) {
 export function createRobotAI(robots, targets, navGrid) {
   const claimed = new Set();
   for (const robot of robots) {
-    robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null };
+    robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null, stun: 0 };
   }
 
   function assign(robot) {
@@ -65,6 +65,10 @@ export function createRobotAI(robots, targets, navGrid) {
     for (const robot of robots) {
       const { ai } = robot;
       const position = robot.group.position;
+      if (ai.stun > 0) {
+        ai.stun -= dt;
+        continue;
+      }
       if (ai.mode === "wait") {
         ai.timer -= dt;
         if (ai.timer <= 0) assign(robot);
@@ -104,4 +108,9 @@ export function createRobotAI(robots, targets, navGrid) {
   }
 
   return { update };
+}
+
+// A robot that was spilled on pauses in place for a few seconds.
+export function stunRobot(robot, seconds) {
+  robot.ai.stun = Math.max(robot.ai.stun, seconds);
 }
