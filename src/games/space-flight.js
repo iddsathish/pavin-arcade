@@ -10,6 +10,7 @@ const STAR_SPAN = 800;
 const MAX_SPEED = 260;
 const THRUST = 60;
 const VERTICAL_THRUST = 30;
+const AUTOPILOT_LOOKAHEAD = 220;
 const PLANET_COLORS = [0xc98b5a, 0x4f7cc9, 0x9fb36a, 0xb9a6d6, 0xd9695a, 0x6fb8b0];
 
 // A cheap integer hash, so the same cell always produces the same planets.
@@ -20,11 +21,13 @@ function rnd(x, y, z, k) {
   return (h >>> 0) / 4294967296;
 }
 
-export function spaceFlightDefinition(onReturn) {
+// autopilot lets a robot pilot fly: it cruises, steers away from solid bodies, and yields to any movement key.
+export function spaceFlightDefinition(onReturn, { autopilot = false } = {}) {
   return {
     title: "Deep Space Flight",
     create(kit) {
       const { THREE, scene, camera, keys, hud } = kit;
+      let clock = 0;
       scene.background = new THREE.Color(0x000004);
       camera.far = 4000;
       camera.updateProjectionMatrix();
@@ -178,12 +181,41 @@ export function spaceFlightDefinition(onReturn) {
         }
       }
 
+      // Yaw increases to turn left. A body on the right of the nose pushes the ship left, and the reverse.
+      function steerAutopilot(dt) {
+        const sin = Math.sin(state.yaw);
+        const cos = Math.cos(state.yaw);
+        let turn = 0.25 * Math.sin(clock * 0.35);
+        let nearest = AUTOPILOT_LOOKAHEAD;
+        for (const chunk of chunks.values()) {
+          for (const body of chunk.bodies) {
+            if (!body.solid) continue;
+            const rx = body.x - state.x;
+            const rz = body.z - state.z;
+            const ry = body.y - state.y;
+            const ahead = -sin * rx - cos * rz;
+            const distance = Math.hypot(rx, ry, rz);
+            if (ahead <= 0 || distance > nearest) continue;
+            const lateral = cos * rx - sin * rz;
+            if (Math.abs(lateral) > body.r * 2.5) continue;
+            nearest = distance;
+            turn = Math.sign(lateral || 1) * 2.2;
+          }
+        }
+        state.yaw += turn * dt;
+        state.pitch += (-state.pitch * 0.8) * dt;
+      }
+
       return {
         update(dt) {
+          clock += dt;
+          const humanSteering = ["KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].some((code) => keys.has(code));
+          const piloted = autopilot && !humanSteering;
           if (keys.has("KeyA") || keys.has("ArrowLeft")) state.yaw += 1.6 * dt;
           if (keys.has("KeyD") || keys.has("ArrowRight")) state.yaw -= 1.6 * dt;
           if (keys.has("ArrowUp")) state.pitch += 1.1 * dt;
           if (keys.has("ArrowDown")) state.pitch -= 1.1 * dt;
+          if (piloted) steerAutopilot(dt);
           state.pitch = Math.max(-1.5, Math.min(1.5, state.pitch));
 
           euler.set(state.pitch, state.yaw, 0);
@@ -191,7 +223,7 @@ export function spaceFlightDefinition(onReturn) {
           forward.set(0, 0, -1).applyQuaternion(quat);
           up.set(0, 1, 0).applyQuaternion(quat);
 
-          const throttle = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 0.5 : 0);
+          const throttle = piloted ? 1 : (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 0.5 : 0);
           const lift = (keys.has("Space") ? 1 : 0) - (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1 : 0);
           state.vx += (forward.x * throttle * THRUST + up.x * lift * VERTICAL_THRUST) * dt;
           state.vy += (forward.y * throttle * THRUST + up.y * lift * VERTICAL_THRUST) * dt;
@@ -242,9 +274,10 @@ export function spaceFlightDefinition(onReturn) {
           camera.position.copy(offset);
           camera.quaternion.copy(quat);
 
-          hud.textContent =
-            `Deep space · Speed ${Math.round(speed)} · ` +
-            `W thrust · S reverse · A/D yaw · arrows pitch · Space/Shift rise/fall · X brake · Esc back to station`;
+          hud.textContent = autopilot
+            ? `Robot pilot at the helm · Speed ${Math.round(speed)} · press any steering key to take over · Esc back to ship`
+            : `Deep space · Speed ${Math.round(speed)} · ` +
+              `W thrust · S reverse · A/D yaw · arrows pitch · Space/Shift rise/fall · X brake · Esc back to station`;
 
           if (keys.has("Escape") && !leaving) {
             leaving = true;

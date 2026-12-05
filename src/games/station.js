@@ -2,9 +2,11 @@
 // on scripted routes, three consoles that run mini-games, two easter eggs, a boss room, and a flight cabinet
 // that launches a ship into open space. Humans and robots live in separate rooms. Press E or click to interact.
 import { blockedBy } from "./lab-nav.js";
-import { BOSSES, createBossFight } from "./bosses.js";
-import { loadWallet, earnCoins } from "./wallet.js";
+import { BOSSES } from "./bosses.js";
+import { bossArenaDefinition } from "./boss-arena.js";
+import { loadWallet } from "./wallet.js";
 import { spaceFlightDefinition } from "./space-flight.js";
+import { mainShipDefinition } from "./main-ship.js";
 
 const HALF = 40;
 const ROOM_EDGE = 10;
@@ -14,6 +16,8 @@ const BOSS_PADS = [
   { boss: BOSSES[1], x: 30, z: 18 },
   { boss: BOSSES[2], x: 23, z: 32 },
 ];
+// Where the player reappears after leaving a boss arena, just in front of the pad area.
+const BOSS_RETURN = { x: 23, z: 27 };
 const ROBOTS = [
   { x: 32, z: -30 },
   { x: 35, z: -20 },
@@ -43,6 +47,7 @@ const PADS = [
 ];
 const CRATE = { x: -30, z: 30 };
 const FLIGHT_CABINET = { x: 0, z: -36 };
+const BOARD_HATCH = { x: -12, z: 34 };
 const PLAQUE_X = HALF - 0.06;
 const CREW_LINES = [
   "Keep clear of the ring while the reactor is warm.",
@@ -68,9 +73,9 @@ const ROBOT_LINE = "Robot Bay unit: 'Crew quarters are through the north door. T
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-// onLaunch(definition) starts another game. docked returns from a flight to the cabinet.
-// skipCutscene enters from the lab airlock without the docking animation.
-export function stationDefinition(onExit, onLaunch, { docked = false, skipCutscene = false } = {}) {
+// onLaunch(definition) starts another game. docked returns from a flight to the cabinet, fromShip returns from the
+// main ship to the boarding hatch. skipCutscene enters from the lab airlock without the docking animation.
+export function stationDefinition(onExit, onLaunch, { docked = false, skipCutscene = false, fromShip = false, fromBoss = false } = {}) {
   return {
     title: "Pavin Station",
     create(kit) {
@@ -268,18 +273,14 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       });
       scene.add(new THREE.PointLight(0xff5577, 10, 14, 2).translateX(23).translateY(4).translateZ(26));
 
-      // Coins come from the lab wallet, so station wins show up in the lab too.
+      // Boss arenas are full 3D games. The arena pays out coins itself, so the station only needs to return.
       const wallet = loadWallet();
-      const awardCoins = (amount) => {
-        earnCoins(wallet, amount);
-        showMessage(`+${amount} coins. You have ${wallet.coins}.`);
-      };
       function startBoss(boss) {
-        if (active) return;
+        if (active || !onLaunch) return;
         // A short flash reads as a teleport into the arena.
         stationTime = 0;
         fade.style.opacity = "1";
-        openMini(() => createBossFight(boss, awardCoins));
+        setTimeout(() => onLaunch(bossArenaDefinition(boss, () => onLaunch(stationDefinition(onExit, onLaunch, { fromBoss: true })))), 0);
       }
 
       const crew = CREW.map((member, index) => {
@@ -354,6 +355,11 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         if (flying || !onLaunch) return;
         flying = true;
         setTimeout(() => onLaunch(spaceFlightDefinition(() => onLaunch(stationDefinition(onExit, onLaunch, { docked: true })))), 0);
+      }
+
+      function boardShip() {
+        if (!onLaunch) return;
+        setTimeout(() => onLaunch(mainShipDefinition(() => onLaunch(stationDefinition(onExit, onLaunch, { fromShip: true })), onLaunch)), 0);
       }
 
       function openMini(make) {
@@ -460,6 +466,7 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
             { x: PLAQUE_X - 1.4, z: 0, range: INTERACT_RANGE, label: "Press E to read the plaque", act: () => showMessage(PLAQUE_MESSAGE) },
             { x: 0, z: HALF, range: INTERACT_RANGE, label: "Press E to undock back to the arcade", act: exit },
             { x: FLIGHT_CABINET.x, z: FLIGHT_CABINET.z, range: INTERACT_RANGE, label: "Press E to fly the ship into open space", act: launchFlight },
+            { x: BOARD_HATCH.x, z: BOARD_HATCH.z, range: INTERACT_RANGE, label: "Press E to board the main ship", act: boardShip },
             ...bossPads.map((pad) => ({
               x: pad.x,
               z: pad.z,
@@ -564,6 +571,14 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         endCutscene();
         player.x = FLIGHT_CABINET.x;
         player.z = FLIGHT_CABINET.z + 3;
+      } else if (fromShip) {
+        endCutscene();
+        player.x = BOARD_HATCH.x;
+        player.z = BOARD_HATCH.z - 2;
+      } else if (fromBoss) {
+        endCutscene();
+        player.x = BOSS_RETURN.x;
+        player.z = BOSS_RETURN.z;
       } else if (skipCutscene) {
         endCutscene();
       }
