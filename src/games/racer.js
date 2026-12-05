@@ -183,10 +183,16 @@ export const racer = {
     const lotAsphalt = new THREE.MeshStandardMaterial({ color: 0xffffff, map: asphaltTexture(THREE, 2), roughness: 0.9 });
     const lineMaterial = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.6 });
     const lotLineGeometry = new THREE.BoxGeometry(0.18, 0.03, 12);
-    for (let attempt = 0; lots.length < LOT_COUNT && attempt < 400; attempt++) {
-      const x = (rand() - 0.5) * (EDGE * 1.6);
-      const z = (rand() - 0.5) * (EDGE * 1.6);
-      if (!clearOfRoad(x, z, 16)) continue;
+    // Lots sit beside the road so the player passes them; the margin keeps the pad's corners off the asphalt.
+    const lotClearance = Math.hypot(LOT_WIDTH, LOT_DEPTH) / 2 + 2;
+    for (let attempt = 0; lots.length < LOT_COUNT && attempt < 800; attempt++) {
+      const anchor = roadPoints[Math.floor(rand() * SAMPLES)];
+      const angle = rand() * Math.PI * 2;
+      const dist = 24 + rand() * 20;
+      const x = anchor.x + Math.cos(angle) * dist;
+      const z = anchor.z + Math.sin(angle) * dist;
+      if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) continue;
+      if (!clearOfRoad(x, z, lotClearance)) continue;
       if (lots.some((lot) => Math.hypot(lot.x - x, lot.z - z) < 44)) continue;
       const lot = { x, z, hw: LOT_WIDTH / 2, hd: LOT_DEPTH / 2 };
       lots.push(lot);
