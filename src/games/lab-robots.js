@@ -4,6 +4,8 @@ export const SEAT_HEIGHT = 0.5;
 const WALK_SPEED = 2.2;
 const WAIT_TIME = [2, 6];
 const BUSY_TIME = [8, 16];
+const DISPATCH_GAP = 2.5;
+const STUCK_SECONDS = 1.5;
 
 const randomBetween = ([min, max]) => min + Math.random() * (max - min);
 
@@ -35,9 +37,15 @@ export function createRobotAI(robots, targets, navGrid) {
     robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null, stun: 0 };
   }
 
-  function assign(robot) {
+  // Robots take turns: each dispatch waits for the last one to get going, and the nearest free target goes first.
+  let nextDispatch = 0;
+  function assign(robot, elapsed) {
     const here = robot.group.position;
-    const order = targets.filter((target) => !claimed.has(target)).sort(() => Math.random() - 0.5);
+    const order = targets
+      .filter((target) => !claimed.has(target))
+      .map((target) => ({ target, distance: Math.hypot(target.x - here.x, target.z - here.z) }))
+      .sort((a, b) => a.distance - b.distance)
+      .map((entry) => entry.target);
     for (const target of order) {
       const path = findPath(navGrid, { x: here.x, z: here.z }, target);
       if (!path) continue;
@@ -45,7 +53,10 @@ export function createRobotAI(robots, targets, navGrid) {
       robot.ai.target = target;
       robot.ai.route = [...path, { x: target.x, z: target.z }];
       robot.ai.mode = "walk";
+      robot.ai.lastDistance = Infinity;
+      robot.ai.checkTime = 0;
       here.y = 0;
+      nextDispatch = elapsed + DISPATCH_GAP;
       return;
     }
     robot.ai.timer = randomBetween(WAIT_TIME);
@@ -71,7 +82,7 @@ export function createRobotAI(robots, targets, navGrid) {
       }
       if (ai.mode === "wait") {
         ai.timer -= dt;
-        if (ai.timer <= 0) assign(robot);
+        if (ai.timer <= 0 && elapsed >= nextDispatch) assign(robot, elapsed);
       } else if (ai.mode === "walk") {
         // Hover bob and a slight arm swing while walking.
         robot.body.position.y = Math.abs(Math.sin(elapsed * 9)) * 0.05;
@@ -86,9 +97,21 @@ export function createRobotAI(robots, targets, navGrid) {
           position.x = next.x;
           position.z = next.z;
           ai.route.shift();
+          ai.lastDistance = Infinity;
+          ai.checkTime = 0;
         } else {
           position.x += (dx / distance) * step;
           position.z += (dz / distance) * step;
+        }
+        // If a robot stops closing in on its waypoint (e.g. it is pinned against a wall), give up and try again.
+        ai.checkTime += dt;
+        if (ai.checkTime >= STUCK_SECONDS && ai.route.length > 0) {
+          if (distance > ai.lastDistance - 0.2) {
+            release(robot);
+            continue;
+          }
+          ai.lastDistance = distance;
+          ai.checkTime = 0;
         }
         if (ai.route.length === 0) {
           robot.group.rotation.y = ai.target.angle;

@@ -8,20 +8,22 @@ import { loadWallet } from "./wallet.js";
 import { spaceFlightDefinition } from "./space-flight.js";
 import { mainShipDefinition } from "./main-ship.js";
 
-const HALF = 40;
-const ROOM_EDGE = 10;
+const HALF = 30;
+const ROOM_EDGE = 8;
+// Each room's door sits at the middle of its wall span, which keeps the straight north-south hallway clear.
+const DOOR_AT = (HALF + ROOM_EDGE) / 2;
 const DOOR_HALF = 3;
 const BOSS_PADS = [
-  { boss: BOSSES[0], x: 16, z: 18 },
-  { boss: BOSSES[1], x: 30, z: 18 },
-  { boss: BOSSES[2], x: 23, z: 32 },
+  { boss: BOSSES[0], x: 12, z: 13.5 },
+  { boss: BOSSES[1], x: 22.5, z: 13.5 },
+  { boss: BOSSES[2], x: 17, z: 24 },
 ];
 // Where the player reappears after leaving a boss arena, just in front of the pad area.
-const BOSS_RETURN = { x: 23, z: 27 };
+const BOSS_RETURN = { x: 17, z: 20 };
 const ROBOTS = [
-  { x: 32, z: -30 },
-  { x: 35, z: -20 },
-  { x: 28, z: -16 },
+  { x: 24, z: -22.5 },
+  { x: 26, z: -15 },
+  { x: 21, z: -12 },
 ];
 const WALL_HEIGHT = 10;
 const AIRLOCK_HALF = 3;
@@ -32,8 +34,8 @@ const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
 const INTERACT_RANGE = 4.2;
 const CUTSCENE_TIME = 4;
-const SHIP_START_Z = 106;
-const SHIP_END_Z = 32;
+const SHIP_START_Z = 80;
+const SHIP_END_Z = 22;
 const MINI_W = 640;
 const MINI_H = 400;
 const TARGET_RADIUS = 26;
@@ -45,9 +47,9 @@ const PADS = [
   { x: 170, y: 290, color: "#06d6a0" },
   { x: 470, y: 290, color: "#4cc9f0" },
 ];
-const CRATE = { x: -30, z: 30 };
-const FLIGHT_CABINET = { x: 0, z: -36 };
-const BOARD_HATCH = { x: -12, z: 34 };
+const CRATE = { x: -22.5, z: 22.5 };
+const FLIGHT_CABINET = { x: 0, z: -27 };
+const BOARD_HATCH = { x: -9, z: 25.5 };
 const PLAQUE_X = HALF - 0.06;
 const CREW_LINES = [
   "Keep clear of the ring while the reactor is warm.",
@@ -55,17 +57,17 @@ const CREW_LINES = [
   "If you find the crate, don't tell the robots.",
 ];
 const CREW = [
-  { name: "Ops Lead Mara", task: "logging orbit data", suit: 0x2f6fdb, half: 7, reverse: false, start: 0 },
-  { name: "Engineer Tomo", task: "checking the reactor gauges", suit: 0xe0a100, half: 7, reverse: true, start: 2 },
-  { name: "Cook Haru", task: "restocking the galley", suit: 0xc23b5b, half: 8, reverse: false, start: 1 },
-  { name: "Tech Vale", task: "re-tuning the relays", suit: 0x3fb27a, half: 8, reverse: true, start: 3 },
-  { name: "Navigator Ilse", task: "plotting the next jump", suit: 0x8e5cf0, half: 6, reverse: false, start: 0 },
-  { name: "Medic Quill", task: "stocking the med bay", suit: 0xdedede, half: 6, reverse: true, start: 2 },
+  { name: "Ops Lead Mara", task: "logging orbit data", suit: 0x2f6fdb, half: 5.25, reverse: false, start: 0 },
+  { name: "Engineer Tomo", task: "checking the reactor gauges", suit: 0xe0a100, half: 5.25, reverse: true, start: 2 },
+  { name: "Cook Haru", task: "restocking the galley", suit: 0xc23b5b, half: 6, reverse: false, start: 1 },
+  { name: "Tech Vale", task: "re-tuning the relays", suit: 0x3fb27a, half: 6, reverse: true, start: 3 },
+  { name: "Navigator Ilse", task: "plotting the next jump", suit: 0x8e5cf0, half: 4.5, reverse: false, start: 0 },
+  { name: "Medic Quill", task: "stocking the med bay", suit: 0xdedede, half: 4.5, reverse: true, start: 2 },
 ];
 const CONSOLES = [
-  { title: "Reactor Tap", x: -18, z: -30, make: reactorTap },
-  { title: "Debris Dodge", x: 18, z: -30, make: debrisDodge },
-  { title: "Crew Memory", x: -18, z: 18, make: crewMemory },
+  { title: "Reactor Tap", x: -13.5, z: -22.5, make: reactorTap },
+  { title: "Debris Dodge", x: 13.5, z: -22.5, make: debrisDodge },
+  { title: "Crew Memory", x: -13.5, z: 13.5, make: crewMemory },
 ];
 const CRATE_MESSAGE = "Crate stencilled COLA-7 · LAB RESERVE. Someone marker-wrote 'Mentos not included'.";
 const PLAQUE_MESSAGE = "Plaque: 'Every cabinet in the arcade started as a sketch on a station like this one.'";
@@ -120,15 +122,15 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         }
       };
       // The human quarters (north-west) and robot bay (north-east) sit either side of the north corridor.
-      partition("x", -ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
-      partition("x", ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
+      partition("x", -ROOM_EDGE, -HALF, -ROOM_EDGE, -DOOR_AT);
+      partition("x", ROOM_EDGE, -HALF, -ROOM_EDGE, -DOOR_AT);
       // The galley (south-west) and boss room (south-east) sit either side of the south corridor.
-      partition("x", -ROOM_EDGE, ROOM_EDGE, HALF, 24);
-      partition("x", ROOM_EDGE, ROOM_EDGE, HALF, 24);
-      partition("z", -ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
-      partition("z", -ROOM_EDGE, ROOM_EDGE, HALF, 24);
-      partition("z", ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
-      partition("z", ROOM_EDGE, ROOM_EDGE, HALF, 24);
+      partition("x", -ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
+      partition("x", ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
+      partition("z", -ROOM_EDGE, -HALF, -ROOM_EDGE, -DOOR_AT);
+      partition("z", -ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
+      partition("z", ROOM_EDGE, -HALF, -ROOM_EDGE, -DOOR_AT);
+      partition("z", ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
 
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
       ceiling.rotation.x = Math.PI / 2;
@@ -144,8 +146,8 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       coreRing.position.y = 7;
       scene.add(core, coreRing);
       scene.add(new THREE.PointLight(0x00e5ff, 30, 24, 2).translateY(5));
-      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(-14).translateY(8).translateZ(10));
-      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(14).translateY(8).translateZ(-4));
+      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(-10.5).translateY(8).translateZ(7.5));
+      scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(10.5).translateY(8).translateZ(-3));
 
       const clickables = [];
       const solids = [
@@ -225,15 +227,15 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       scene.add(flightCabinet);
       clickables.push(flightBody, flightScreen);
 
-      for (const [x, z] of [[-25, -25], [25, -25], [-25, 25], [25, 25]]) {
-        scene.add(new THREE.PointLight(0xdfeeff, 22, 26, 2).translateX(x).translateY(7).translateZ(z));
+      for (const [x, z] of [[-19, -19], [19, -19], [-19, 19], [19, 19]]) {
+        scene.add(new THREE.PointLight(0xdfeeff, 22, 22, 2).translateX(x).translateY(7).translateZ(z));
       }
 
       // Human quarters: two bunks.
-      for (const z of [-36, -32]) {
-        const bunk = addBox(2.2, 0.8, 4, -34, 0.4, z);
+      for (const z of [-27, -23]) {
+        const bunk = addBox(2.2, 0.8, 4, -25.5, 0.4, z);
         bunk.material = new THREE.MeshStandardMaterial({ color: 0x5b6b8a, roughness: 0.8 });
-        solids.push({ minX: -35.1, maxX: -32.9, minZ: z - 2.1, maxZ: z + 2.1 });
+        solids.push({ minX: -26.6, maxX: -24.4, minZ: z - 2.1, maxZ: z + 2.1 });
       }
 
       // Robot bay: robots stand at their posts with a blinking status light.
@@ -271,7 +273,7 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         clickables.push(disc, label);
         return { x: spot.x, z: spot.z, boss: spot.boss, action };
       });
-      scene.add(new THREE.PointLight(0xff5577, 10, 14, 2).translateX(23).translateY(4).translateZ(26));
+      scene.add(new THREE.PointLight(0xff5577, 10, 14, 2).translateX(17).translateY(4).translateZ(20));
 
       // Boss arenas are full 3D games. The arena pays out coins itself, so the station only needs to return.
       const wallet = loadWallet();
