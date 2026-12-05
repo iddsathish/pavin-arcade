@@ -55,6 +55,7 @@ export function createRobotAI(robots, targets, navGrid) {
     claimed.delete(robot.ai.target);
     robot.ai.target = null;
     robot.group.position.y = 0;
+    robot.body.position.y = 0;
     robot.arms.forEach((arm) => (arm.rotation.x = 0));
     robot.ai.mode = "wait";
     robot.ai.timer = randomBetween(WAIT_TIME);
@@ -68,6 +69,9 @@ export function createRobotAI(robots, targets, navGrid) {
         ai.timer -= dt;
         if (ai.timer <= 0) assign(robot);
       } else if (ai.mode === "walk") {
+        // Hover bob and a slight arm swing while walking.
+        robot.body.position.y = Math.abs(Math.sin(elapsed * 9)) * 0.05;
+        robot.arms.forEach((arm, index) => (arm.rotation.x = Math.sin(elapsed * 9 + index * Math.PI) * 0.5));
         const next = ai.route[0];
         const dx = next.x - position.x;
         const dz = next.z - position.z;
@@ -84,6 +88,7 @@ export function createRobotAI(robots, targets, navGrid) {
         }
         if (ai.route.length === 0) {
           robot.group.rotation.y = ai.target.angle;
+          robot.body.position.y = 0;
           position.y = ai.target.kind === "seat" ? SEAT_HEIGHT : 0;
           ai.mode = "busy";
           ai.timer = randomBetween(BUSY_TIME);

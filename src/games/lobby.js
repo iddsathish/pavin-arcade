@@ -134,35 +134,61 @@ function addLaptop(THREE, scene, x, y, z, screenMap, baseMaterial) {
   scene.add(laptop);
 }
 
-function buildRobot(THREE, scene, path) {
+// The robot faces +z. `body` holds everything above the hover base so the AI can bob it while walking.
+function buildRobot(THREE, scene, path, accentHex) {
   const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
   const metal = new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.7, roughness: 0.3 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, metalness: 0.4, roughness: 0.5 });
+  const accent = new THREE.MeshBasicMaterial({ color: accentHex });
   const visorMaterial = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 0.5, 16), dark);
-  base.position.y = 0.25;
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.7), metal);
-  torso.position.y = 1.0;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.6), metal);
-  head.position.y = 1.99;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.02), visorMaterial);
-  visor.position.set(0, 2.0, 0.31);
-  group.add(base, torso, head, visor);
-  const arms = [-0.6, 0.6].map((x) => {
+  const add = (mesh) => body.add(mesh);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.3, 24), dark);
+  base.position.y = 0.2;
+  const hoverRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 32), accent);
+  hoverRing.rotation.x = Math.PI / 2;
+  hoverRing.position.y = 0.06;
+  const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.3, 16), dark);
+  waist.position.y = 0.6;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.45, 6, 16), metal);
+  torso.position.y = 1.15;
+  const chestPanel = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.04), accent);
+  chestPanel.position.set(0, 1.2, 0.34);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.2, 12), dark);
+  neck.position.y = 1.8;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 24, 18), metal);
+  head.scale.set(1, 0.85, 0.95);
+  head.position.y = 2.1;
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.03), visorMaterial);
+  visor.position.set(0, 2.12, 0.32);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6), metal);
+  antenna.position.y = 2.6;
+  const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), accent);
+  antennaTip.position.y = 2.78;
+  [base, hoverRing, waist, torso, chestPanel, neck, head, visor, antenna, antennaTip].forEach(add);
+
+  const arms = [-0.46, 0.46].map((x) => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 1.4, 0);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), metal);
-    arm.position.y = -0.4;
-    pivot.add(arm);
-    group.add(pivot);
+    pivot.position.set(x, 1.42, 0);
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), dark);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.5, 4, 10), metal);
+    arm.position.y = -0.35;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), dark);
+    hand.position.y = -0.72;
+    pivot.add(shoulder, arm, hand);
+    add(pivot);
     return pivot;
   });
   group.traverse((object) => {
     if (object.isMesh) object.castShadow = true;
   });
   scene.add(group);
-  return { ...path, group, arms, talks: 0, mode: "idle", goal: null, route: [], pause: 1, playTime: 0, cabinet: null };
+  return { ...path, group, body, arms, talks: 0, mode: "idle", goal: null, route: [], pause: 1, playTime: 0, cabinet: null };
 }
+
+const ROBOT_ACCENTS = [0x7fc4ff, 0xffd166, 0x7dffb2, 0xff7ab8, 0xc9a7ff, 0xff9f43];
 
 function drawTerminal(ctx, width, height) {
   ctx.fillStyle = "#04140c";
@@ -414,8 +440,8 @@ function buildLab(THREE, scene) {
   scene.add(housing, core, ring, reactorLight);
   obstacles.push({ minX: REACTOR.x - 1.3, maxX: REACTOR.x + 1.3, minZ: REACTOR.z - 1.3, maxZ: REACTOR.z + 1.3 });
 
-  const robots = ROBOT_STARTS.map((start) => {
-    const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z });
+  const robots = ROBOT_STARTS.map((start, index) => {
+    const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z }, ROBOT_ACCENTS[index % ROBOT_ACCENTS.length]);
     robot.group.position.set(start.x, 0, start.z);
     return robot;
   });
@@ -657,15 +683,45 @@ export function lobbyDefinition(games, onPlay) {
         body.position.y = 2.1;
         body.castShadow = true;
         const label = game ?? { title: "Coming Soon", category: "Arcade" };
+        const accentHex = game ? 0x3fa9ff : 0x5a6280;
+        const accent = new THREE.MeshBasicMaterial({ color: accentHex });
+        const trim = new THREE.MeshStandardMaterial({ color: 0x0c0e16, roughness: 0.4, metalness: 0.5 });
         const texture = screenTexture(THREE, label.title, label.category, game ? "PRESS E TO PLAY" : "NEW GAMES SOON");
         const screen = new THREE.Mesh(
           new THREE.PlaneGeometry(2.4, 1.6),
           new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.9 })
         );
         screen.position.set(0, 2.8, 1.01);
+        const bezel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 0.05), trim);
+        bezel.position.set(0, 2.8, 0.98);
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.2, 2.1), trim);
+        plinth.position.y = 0.1;
+        const marquee = new THREE.Mesh(new THREE.BoxGeometry(3, 0.6, 2.05), accent);
+        marquee.position.y = 4.5;
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.6), trim);
+        panel.position.set(0, 1.25, 0.75);
+        panel.rotation.x = -0.25;
+        const joystickShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 8), trim);
+        joystickShaft.position.set(-0.6, 1.42, 0.7);
+        const joystickBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), accent);
+        joystickBall.position.set(-0.6, 1.62, 0.7);
+        const parts = [plinth, marquee, bezel, panel, joystickShaft, joystickBall];
+        for (const [x, color] of [[-1.5, accentHex], [1.5, accentHex]]) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 4.0, 0.06), new THREE.MeshBasicMaterial({ color }));
+          strip.position.set(x, 2.2, 1.02);
+          parts.push(strip);
+        }
+        [0x7dffb2, 0xffd166, 0xff5c7a].forEach((color, buttonIndex) => {
+          const button = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.08, 0.06, 12),
+            new THREE.MeshBasicMaterial({ color })
+          );
+          button.position.set(0.1 + buttonIndex * 0.3, 1.32, 0.75);
+          parts.push(button);
+        });
         const glow = new THREE.PointLight(0x6aa8ff, 4, 8);
         glow.position.set(0, 3, 2.5);
-        group.add(body, screen, glow);
+        group.add(body, screen, glow, ...parts);
         scene.add(group);
         return { game, x, z: backZ, body, screen };
       });
