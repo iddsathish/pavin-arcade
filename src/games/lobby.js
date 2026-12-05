@@ -1,6 +1,7 @@
 // A walkable 3D arcade room. Each cabinet launches its game when you press E or click its screen.
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
+import { createDebris } from "./lab-debris.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
@@ -234,7 +235,7 @@ function buildRobot(THREE, scene, path, accentHex) {
     if (object.isMesh) object.castShadow = true;
   });
   scene.add(group);
-  return { ...path, group, body, arms, talks: 0, mode: "idle", goal: null, route: [], pause: 1, playTime: 0, cabinet: null };
+  return { ...path, group, body, arms, visor, visorMaterial, talks: 0, mode: "idle", goal: null, route: [], pause: 1, playTime: 0, cabinet: null };
 }
 
 const ROBOT_ACCENTS = [0x7fc4ff, 0xffd166, 0x7dffb2, 0xff7ab8, 0xc9a7ff, 0xff9f43];
@@ -323,6 +324,7 @@ function buildLab(THREE, scene) {
   const centerZ = (LAB_MAX_Z + LAB_MIN_Z) / 2;
   const obstacles = [];
   const seats = [];
+  const glassPanes = [];
 
   const tileTexture = canvasTexture(THREE, 128, 128, drawTiles);
   tileTexture.wrapS = THREE.RepeatWrapping;
@@ -356,9 +358,13 @@ function buildLab(THREE, scene) {
     const z = (fromZ + toZ) / 2;
     const pane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 7, length), glassMaterial);
     pane.position.set(LAB_WALL_X, 3.5, z);
-    obstacles.push({ minX: LAB_WALL_X - 0.2, maxX: LAB_WALL_X + 0.2, minZ: fromZ, maxZ: toZ });
+    const obstacle = { minX: LAB_WALL_X - 0.2, maxX: LAB_WALL_X + 0.2, minZ: fromZ, maxZ: toZ };
+    obstacles.push(obstacle);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.25, length), frameMaterial);
     rail.position.set(LAB_WALL_X, 7.1, z);
+    // cracks is filled in by crackGlassAt; crumbled panes are removed from collision.
+    pane.userData = { minZ: fromZ, maxZ: toZ, hits: 0, crumbled: false, obstacle, cracks: null };
+    glassPanes.push(pane);
     scene.add(pane, rail);
   };
   addGlassWall(LAB_MIN_Z, LAB_DOOR_FROM);
@@ -520,6 +526,7 @@ function buildLab(THREE, scene) {
     robots,
     seats,
     obstacles,
+    glassPanes,
     bottles,
     carryables: [...laptops, ...bottles],
     beakerTop: new THREE.Vector3(MIX_BENCH.x, 1.95, MIX_BENCH.z),
@@ -1182,6 +1189,10 @@ export function lobbyDefinition(games, onPlay) {
       ];
 
       const navGrid = buildNavGrid(ROOM, solids, 0.3);
+      // Robots have a wide hover base, so the player keeps a bigger gap than the furniture check uses.
+      const ROBOT_BODY_RADIUS = 0.7;
+      const robotBlocks = (x, z) =>
+        lab.robots.some((robot) => distanceTo(robot.group.position, x, z) < ROBOT_BODY_RADIUS + PLAYER_RADIUS);
       // Fuel targets stand just in front of each generator and the reactor, so robots carry fuel from charge to core.
       const fuelTargets = [
         ...fuelRoom.generators.map((generator) => ({
@@ -1221,6 +1232,13 @@ export function lobbyDefinition(games, onPlay) {
       // Chemistry: the beaker holds up to BEAKER_MAX chemical ids. Mixing shows the reaction for the current contents.
       const beakerContents = [];
       const labEffects = createLabEffects(THREE, scene);
+      const debris = createDebris(THREE, scene);
+      // Lights dim toward black when the reactor is down. Each light's base intensity is captured once.
+      const litBase = [];
+      scene.traverse((object) => {
+        if (object.isLight) litBase.push({ light: object, base: object.intensity });
+      });
+      let blackout = 0;
       let clock = 0;
       let notice = null;
       const notify = (text, seconds = 5) => {
@@ -1345,6 +1363,10 @@ export function lobbyDefinition(games, onPlay) {
       const THROW_SPEED = 9;
       const THROW_LIFT = 3.5;
       const THROW_GRAVITY = 12;
+      // Hitting a wall or floor faster than this breaks laptops and bottles for good.
+      const BREAK_SPEED = 7.5;
+      const ITEM_RADIUS = 0.25;
+      const ITEM_BOUNCE = 0.3;
       let ventUntil = 0;
       let held = null;
       const carryPoint = () => ({ x: player.x - Math.sin(player.yaw) * 0.9, z: player.z - Math.cos(player.yaw) * 0.9 });
@@ -1406,12 +1428,82 @@ export function lobbyDefinition(games, onPlay) {
         notify(`Threw the ${item.name}.`, 2);
       };
       // Thrown items fly on a simple arc. They spill on a robot they hit or land on the floor.
+      const blockedAt = (x, z) => blockedBy(solids, x, z, ITEM_RADIUS);
+      const removeSolid = (box) => {
+        for (const list of [solids, playerSolids]) {
+          const index = list.indexOf(box);
+          if (index >= 0) list.splice(index, 1);
+        }
+      };
+      // Laptops snap their lid off and scatter parts. Bottles shatter into tinted shards and spill.
+      const breakItem = (item) => {
+        const origin = new THREE.Vector3(item.x, 0.4, item.z);
+        placeItem(item, "broken", item.x, 0, item.z);
+        if (item.kind === "bottle") {
+          item.mesh.visible = false;
+          debris.burst(origin, { colors: [item.chem?.color ?? 0xbfe8ff, 0xe8f7ff], count: 24, speed: 3.5, size: 0.09, lift: 2.5 });
+          labEffects.spawn(origin, "foam");
+          notify(`The ${item.name} shattered and spilled.`, 4);
+          return;
+        }
+        item.mesh.children[1].visible = false;
+        debris.burst(origin, { colors: [0x2a2f44, 0x101218, 0x00e5ff], count: 20, speed: 4.5, size: 0.1, lift: 4 });
+        labEffects.spawn(origin, "foam");
+        notify(`The ${item.name} snapped apart and is broken for good.`, 4);
+      };
+      // First hard hit cracks a pane (still solid). A second hit crumbles it and opens the wall.
+      const crackGlassAt = (x, z) => {
+        const pane = lab.glassPanes.find(
+          (candidate) => !candidate.userData.crumbled && z >= candidate.userData.minZ - 0.3 && z <= candidate.userData.maxZ + 0.3
+        );
+        if (!pane) return;
+        const info = pane.userData;
+        info.hits += 1;
+        const localZ = z - pane.position.z;
+        if (info.hits === 1) {
+          info.cracks = new THREE.Group();
+          const crackMaterial = new THREE.MeshBasicMaterial({ color: 0x1a2a3a });
+          for (let i = 0; i < 4; i += 1) {
+            const crack = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.9 + Math.random() * 0.6, 0.02), crackMaterial);
+            crack.position.set(0.065, 1 + Math.random() * 5, localZ + (Math.random() - 0.5) * 0.6);
+            crack.rotation.x = (Math.random() - 0.5) * 1.2;
+            info.cracks.add(crack);
+          }
+          pane.add(info.cracks);
+          debris.burst(new THREE.Vector3(x, 3, z), { colors: [0xbfeaff, 0xffffff], count: 8, speed: 1.5, size: 0.06, lift: 1.5 });
+          notify("The glass wall cracked.", 3);
+          return;
+        }
+        info.crumbled = true;
+        pane.visible = false;
+        removeSolid(info.obstacle);
+        debris.burst(new THREE.Vector3(LAB_WALL_X, 3.5, z), { colors: [0xbfeaff, 0x9fd8ff, 0xffffff], count: 70, speed: 3, size: 0.2, lift: 1.5, life: 3 });
+        notify("The glass wall crumbled. The lab opens to the fuel room.", 5);
+      };
+      const glassCrumbledAt = (z) =>
+        lab.glassPanes.some((pane) => pane.userData.crumbled && z >= pane.userData.minZ && z <= pane.userData.maxZ);
+      // Thrown items bounce off walls, glass, and furniture. Hard hits break laptops and bottles.
       const updateThrown = (dt) => {
         for (const item of lab.carryables) {
           if (item.state !== "thrown") continue;
           item.vy -= THROW_GRAVITY * dt;
-          item.x = Math.max(-ROOM + 1, Math.min(ROOM - 1, item.x + item.vx * dt));
-          item.z = Math.max(-ROOM + 1, Math.min(ROOM - 1, item.z + item.vz * dt));
+          let impact = 0;
+          let nextX = item.x + item.vx * dt;
+          let nextZ = item.z + item.vz * dt;
+          if (blockedAt(nextX, item.z)) {
+            impact = Math.max(impact, Math.abs(item.vx));
+            if (Math.abs(nextX - LAB_WALL_X) < 0.6 && impact > BREAK_SPEED) crackGlassAt(LAB_WALL_X, item.z);
+            item.vx *= -ITEM_BOUNCE;
+            nextX = item.x;
+          }
+          if (blockedAt(nextX, nextZ)) {
+            impact = Math.max(impact, Math.abs(item.vz));
+            item.vz *= -ITEM_BOUNCE;
+            nextZ = item.z;
+          }
+          item.x = Math.max(-ROOM + 1, Math.min(ROOM - 1, nextX));
+          item.z = Math.max(-ROOM + 1, Math.min(ROOM - 1, nextZ));
+          const fallSpeed = -item.vy;
           item.y += item.vy * dt;
           const robot = lab.robots.find((candidate) => distanceTo(candidate.group.position, item.x, item.z) < SPILL_RANGE);
           if (robot && item.y < 1.6) {
@@ -1419,10 +1511,20 @@ export function lobbyDefinition(games, onPlay) {
             labEffects.spawn(new THREE.Vector3(robot.group.position.x, 1.6, robot.group.position.z), "foam");
             chat.say(robot.name, `Ow! The ${item.name} just hit me!`);
             placeItem(item, "floor", robot.group.position.x, 0, robot.group.position.z);
+            if (impact > BREAK_SPEED || fallSpeed > BREAK_SPEED) breakItem(item);
             continue;
           }
-          if (item.y <= 0) placeItem(item, "floor", item.x, 0, item.z);
-          else item.mesh.position.set(item.x, item.y, item.z);
+          if (item.y <= 0) {
+            placeItem(item, "floor", item.x, 0, item.z);
+            if (fallSpeed > BREAK_SPEED) breakItem(item);
+            continue;
+          }
+          if (impact > BREAK_SPEED) {
+            item.mesh.position.set(item.x, item.y, item.z);
+            breakItem(item);
+            continue;
+          }
+          item.mesh.position.set(item.x, item.y, item.z);
         }
       };
 
@@ -1568,13 +1670,13 @@ export function lobbyDefinition(games, onPlay) {
             const minX = inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
             let nextX = Math.min(ROOM - 2, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
-            if (!inDoorway && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
-            if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS)) player.x = nextX;
+            if (!inDoorway && !glassCrumbledAt(player.z) && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
+            if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS) && !robotBlocks(nextX, player.z)) player.x = nextX;
             // The glass wall blocks the lab's south edge except at the fuel room doorway.
             const minZ = inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
             const maxZ = inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
             const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
-            if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
+            if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS) && !robotBlocks(player.x, nextZ)) player.z = nextZ;
           }
 
           nearest = null;
@@ -1638,7 +1740,18 @@ export function lobbyDefinition(games, onPlay) {
           }
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
+          debris.update(dt);
           fuelRoom.update(dt);
+          // Robots slump and their visors go dark when the reactor is down; stunned robots tilt and flash orange.
+          for (const robot of lab.robots) {
+            const off = reactorDown;
+            const stunned = robot.ai.stun > 0;
+            const targetTilt = off ? 1.25 : stunned ? 0.3 : 0;
+            robot.body.rotation.x += (targetTilt - robot.body.rotation.x) * Math.min(1, dt * 5);
+            robot.visorMaterial.color.setHex(off ? 0x1b2530 : stunned ? 0xff7a59 : 0x00e5ff);
+          }
+          blackout += ((reactorDown ? 1 : 0) - blackout) * Math.min(1, dt * 1.5);
+          for (const { light, base } of litBase) light.intensity = base * (1 - 0.95 * blackout);
           if (!reactorDown) {
             robotAI.update(dt, elapsed);
             reactorDrain += dt;
@@ -1736,6 +1849,7 @@ export function lobbyDefinition(games, onPlay) {
           forgePanel.remove();
           chat.dispose();
           labEffects.dispose();
+          debris.dispose();
         },
       };
     },
