@@ -630,6 +630,8 @@ export function lobbyDefinition(games, onPlay) {
     create(kit) {
       const { THREE, scene, camera, renderer, keys, hud, addGround } = kit;
       addGround(ROOM * 4, 0x0f1a3a);
+      scene.background = new THREE.Color(0x010207);
+      scene.fog = new THREE.Fog(0x010207, 45, 130);
 
       const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1640, roughness: 0.9 });
       const addWall = (w, h, d, x, y, z) => {
