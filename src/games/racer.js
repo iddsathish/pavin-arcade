@@ -1,7 +1,8 @@
 import { asphaltTexture } from "../textures.js";
 
-// Racer 3D: drive freely over a grassy world with trees, rocks, and houses. A paved loop road runs through it.
-// Rings along the loop mark the route; three laps finish the race. Grass slows you but never blocks you.
+// Racer 3D: drive freely over a grassy world with trees, rocks, houses, shops, and parking lots. A paved loop road runs through it.
+// Rings along the loop mark the route; three laps finish the race. Six AI racers and slow traffic share the loop.
+// Grass slows you but never blocks you. Parked cars and buildings are solid; moving cars are ghosts.
 const WORLD = 760;
 const RING_COUNT = 40;
 const LAPS = 3;
@@ -10,8 +11,17 @@ const SAMPLES = 800;
 const TREE_COUNT = 460;
 const ROCK_COUNT = 140;
 const HOUSE_COUNT = 14;
+const SHOP_COUNT = 6;
+const LOT_COUNT = 3;
+const LOT_WIDTH = 24;
+const LOT_DEPTH = 16;
+const PARKED_ROADSIDE = 16;
+const AI_RACER_COUNT = 6;
+const TRAFFIC_COUNT = 4;
 const CAR_RADIUS = 1.9;
 const EDGE = WORLD / 2 - 8;
+const AI_COLORS = [0x2a7fff, 0xffffff, 0x2ad16b, 0xf5a623, 0x8e44ad, 0x222222];
+const PARKED_COLORS = [0xc0392b, 0x95a5a6, 0x34495e, 0xecf0f1, 0x2c3e50, 0xd35400];
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -76,7 +86,7 @@ export const racer = {
   id: "racer-3d",
   title: "Racer 3D",
   category: "Racing",
-  tag: "Drive anywhere. Stick to the road for speed, cut across the grass, and collect every ring.",
+  tag: "Drive anywhere. Stick to the road for speed, cut across the grass, dodge traffic, and beat six AI racers over three laps.",
   create(kit) {
     const { THREE, scene, camera, keys, hud } = kit;
     const rand = seeded(20260);
@@ -168,6 +178,36 @@ export const racer = {
     };
     const clearOfRoad = (x, z, margin) => nearestRoad(x, z).distance > ROAD_HALF_WIDTH + margin;
 
+    // Parking lots: painted asphalt pads beside the road. Their cars are added later as obstacles.
+    const lots = [];
+    const lotAsphalt = new THREE.MeshStandardMaterial({ color: 0xffffff, map: asphaltTexture(THREE, 2), roughness: 0.9 });
+    const lineMaterial = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.6 });
+    const lotLineGeometry = new THREE.BoxGeometry(0.18, 0.03, 12);
+    for (let attempt = 0; lots.length < LOT_COUNT && attempt < 400; attempt++) {
+      const x = (rand() - 0.5) * (EDGE * 1.6);
+      const z = (rand() - 0.5) * (EDGE * 1.6);
+      if (!clearOfRoad(x, z, 16)) continue;
+      if (lots.some((lot) => Math.hypot(lot.x - x, lot.z - z) < 44)) continue;
+      const lot = { x, z, hw: LOT_WIDTH / 2, hd: LOT_DEPTH / 2 };
+      lots.push(lot);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(LOT_WIDTH, LOT_DEPTH), lotAsphalt);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.set(x, 0.04, z);
+      ground.receiveShadow = true;
+      scene.add(ground);
+      for (const lineX of [-10.2, -6.8, -3.4, 0, 3.4, 6.8, 10.2]) {
+        const line = new THREE.Mesh(lotLineGeometry, lineMaterial);
+        line.position.set(x + lineX, 0.06, z);
+        scene.add(line);
+      }
+    }
+
+    // Anything placed later must stay off the road, off lots, and off other obstacles.
+    const isFree = (x, z, margin) =>
+      clearOfRoad(x, z, margin) &&
+      !lots.some((lot) => Math.abs(x - lot.x) < lot.hw + margin && Math.abs(z - lot.z) < lot.hd + margin) &&
+      obstacles.every((o) => Math.hypot(x - o.x, z - o.z) > (o.hw ? o.hw + o.hd : o.r) + margin);
+
     // Trees: a trunk and a foliage crown, drawn as instanced meshes for speed.
     const trunkGeometry = new THREE.CylinderGeometry(0.3, 0.42, 2.4, 6);
     trunkGeometry.translate(0, 1.2, 0);
@@ -185,7 +225,7 @@ export const racer = {
       attempts += 1;
       const x = (rand() - 0.5) * (EDGE * 2);
       const z = (rand() - 0.5) * (EDGE * 2);
-      if (!clearOfRoad(x, z, 3.5)) continue;
+      if (!isFree(x, z, 3.5)) continue;
       const scale = 0.8 + rand() * 0.6;
       trees.push({ x, z, scale, pine: rand() < 0.55, turn: rand() * Math.PI * 2 });
       obstacles.push({ x, z, r: 1.8 * scale });
@@ -220,7 +260,7 @@ export const racer = {
       attempts += 1;
       const x = (rand() - 0.5) * (EDGE * 2);
       const z = (rand() - 0.5) * (EDGE * 2);
-      if (!clearOfRoad(x, z, 2)) continue;
+      if (!isFree(x, z, 2)) continue;
       const scale = 0.6 + rand() * 1.2;
       dummy.position.set(x, scale * 0.4, z);
       dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
@@ -243,7 +283,7 @@ export const racer = {
       attempts += 1;
       const x = (rand() - 0.5) * (EDGE * 1.6);
       const z = (rand() - 0.5) * (EDGE * 1.6);
-      if (!clearOfRoad(x, z, 9)) continue;
+      if (!isFree(x, z, 9)) continue;
       const house = new THREE.Group();
       const rot = rand() * Math.PI * 2;
       const walls = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 4), wallMaterial);
@@ -265,10 +305,41 @@ export const racer = {
       houseCount += 1;
     }
 
+    // Shops: boxy units with a coloured awning and a glowing sign.
+    const shopWalls = [0xf2e7d5, 0xcfe3f0, 0xf6d7a7, 0xe2d0e8];
+    const awningColors = [0xc0392b, 0x2e86c1, 0x27ae60, 0xf39c12];
+    const shopBody = new THREE.BoxGeometry(8, 5, 6);
+    const awningGeo = new THREE.BoxGeometry(8.4, 0.5, 1.4);
+    const signGeo = new THREE.BoxGeometry(6, 1.1, 0.2);
+    let shopCount = 0;
+    for (let attempt = 0; shopCount < SHOP_COUNT && attempt < SHOP_COUNT * 40; attempt++) {
+      const x = (rand() - 0.5) * (EDGE * 1.6);
+      const z = (rand() - 0.5) * (EDGE * 1.6);
+      if (!isFree(x, z, 10)) continue;
+      const shop = new THREE.Group();
+      const accent = awningColors[shopCount % awningColors.length];
+      const body = new THREE.Mesh(shopBody, new THREE.MeshStandardMaterial({ color: shopWalls[shopCount % shopWalls.length], roughness: 0.8 }));
+      body.position.y = 2.5;
+      const awning = new THREE.Mesh(awningGeo, new THREE.MeshStandardMaterial({ color: accent, roughness: 0.6 }));
+      awning.position.set(0, 3.4, 3.5);
+      const sign = new THREE.Mesh(signGeo, new THREE.MeshStandardMaterial({ color: 0x222222, emissive: accent, emissiveIntensity: 0.9 }));
+      sign.position.set(0, 4.4, 3.1);
+      shop.add(body, awning, sign);
+      shop.position.set(x, 0, z);
+      shop.rotation.y = Math.floor(rand() * 4) * (Math.PI / 2);
+      shop.traverse((object) => {
+        if (object.isMesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      scene.add(shop);
+      obstacles.push({ x, z, rot: shop.rotation.y, hw: 4, hd: 3 });
+      shopCount += 1;
+    }
+
     // Car: an extruded side profile with a rounded nose, a glass cabin, lights, and four rimmed wheels.
-    // Local y=0 is the ground. The nose points along local -Z.
-    const car = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color: 0xff3b6b, metalness: 0.55, roughness: 0.22 });
+    // Local y=0 is the ground. The nose points along local -Z. Geometry is shared; only the paint differs per car.
     const glass = new THREE.MeshStandardMaterial({ color: 0x0a1020, metalness: 0.9, roughness: 0.05 });
     const tyre = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
     const rim = new THREE.MeshStandardMaterial({ color: 0xc8ccd4, metalness: 0.9, roughness: 0.3 });
@@ -284,7 +355,6 @@ export const racer = {
     const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 1.7, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3 });
     bodyGeo.translate(0, 0, -0.85);
     bodyGeo.rotateY(Math.PI / 2);
-    car.add(new THREE.Mesh(bodyGeo, paint));
 
     const cabinShape = new THREE.Shape();
     cabinShape.moveTo(-1.1, 0.8);
@@ -295,30 +365,72 @@ export const racer = {
     const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.3, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
     cabinGeo.translate(0, 0, -0.65);
     cabinGeo.rotateY(Math.PI / 2);
-    car.add(new THREE.Mesh(cabinGeo, glass));
 
-    for (const x of [-0.6, 0.6]) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.05), lampOn);
-      head.position.set(x, 0.72, -2.26);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.05), lampOff);
-      tail.position.set(x, 0.72, 2.26);
-      car.add(head, tail);
+    const lampGeo = new THREE.BoxGeometry(0.38, 0.14, 0.05);
+    const treadGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.34, 18);
+    treadGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.36, 12);
+    hubGeo.rotateZ(Math.PI / 2);
+    const WHEEL_SPOTS = [[-0.98, -1.0], [0.98, -1.0], [-0.98, 1.0], [0.98, 1.0]];
+
+    function buildCar(color) {
+      const car = new THREE.Group();
+      const paint = new THREE.MeshStandardMaterial({ color, metalness: 0.55, roughness: 0.22 });
+      car.add(new THREE.Mesh(bodyGeo, paint));
+      car.add(new THREE.Mesh(cabinGeo, glass));
+      for (const x of [-0.6, 0.6]) {
+        const head = new THREE.Mesh(lampGeo, lampOn);
+        head.position.set(x, 0.72, -2.26);
+        const tail = new THREE.Mesh(lampGeo, lampOff);
+        tail.position.set(x, 0.72, 2.26);
+        car.add(head, tail);
+      }
+      for (const [x, z] of WHEEL_SPOTS) {
+        const wheel = new THREE.Group();
+        wheel.add(new THREE.Mesh(treadGeo, tyre), new THREE.Mesh(hubGeo, rim));
+        wheel.position.set(x, 0.36, z);
+        car.add(wheel);
+      }
+      car.traverse((object) => {
+        if (object.isMesh) object.castShadow = true;
+      });
+      return car;
     }
 
-    for (const [x, z] of [[-0.98, -1.0], [0.98, -1.0], [-0.98, 1.0], [0.98, 1.0]]) {
-      const wheel = new THREE.Group();
-      const treadMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.34, 18), tyre);
-      treadMesh.rotation.z = Math.PI / 2;
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.36, 12), rim);
-      hub.rotation.z = Math.PI / 2;
-      wheel.add(treadMesh, hub);
-      wheel.position.set(x, 0.36, z);
-      car.add(wheel);
-    }
-    car.traverse((object) => {
-      if (object.isMesh) object.castShadow = true;
-    });
+    const car = buildCar(0xff3b6b);
     scene.add(car);
+
+    // Parked cars: solid obstacles in the lots and along the road edge.
+    const parkedPaint = (i) => PARKED_COLORS[i % PARKED_COLORS.length];
+    let parkedIndex = 0;
+    for (const lot of lots) {
+      for (const stallX of [-8.5, -5.1, -1.7, 1.7, 5.1, 8.5]) {
+        if (rand() < 0.35) continue;
+        const parked = buildCar(parkedPaint(parkedIndex++));
+        parked.position.set(lot.x + stallX, 0.08, lot.z);
+        parked.rotation.y = rand() < 0.5 ? 0 : Math.PI;
+        scene.add(parked);
+        obstacles.push({ x: lot.x + stallX, z: lot.z, r: 1.6 });
+      }
+    }
+    for (let placed = 0, attempt = 0; placed < PARKED_ROADSIDE && attempt < PARKED_ROADSIDE * 40; attempt++) {
+      const s = Math.floor(rand() * SAMPLES);
+      const a = roadPoints[s];
+      const b = roadPoints[(s + 1) % SAMPLES];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const tx = (b.x - a.x) / len;
+      const tz = (b.z - a.z) / len;
+      const side = rand() < 0.5 ? 1 : -1;
+      const x = a.x - tz * 6 * side;
+      const z = a.z + tx * 6 * side;
+      if (!isFree(x, z, 1)) continue;
+      const parked = buildCar(parkedPaint(parkedIndex++));
+      parked.position.set(x, 0.08, z);
+      parked.rotation.y = Math.atan2(-tx, -tz) + (rand() < 0.5 ? 0 : Math.PI);
+      scene.add(parked);
+      obstacles.push({ x, z, r: 1.6 });
+      placed += 1;
+    }
 
     // Start on the road at the start line, facing along the loop.
     const startTangent = curve.getTangentAt(0);
@@ -336,6 +448,42 @@ export const racer = {
       routeProgress: 0,
       onRoad: true
     };
+
+    // Places a car on the loop: `progress` is in road samples, `lateral` is the offset to the left, and `dir` is the driving direction.
+    const poseOnLoop = (progress, lateral, dir) => {
+      const i = ((Math.floor(progress) % SAMPLES) + SAMPLES) % SAMPLES;
+      const a = roadPoints[i];
+      const b = roadPoints[(i + 1) % SAMPLES];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const tx = ((b.x - a.x) / len) * dir;
+      const tz = ((b.z - a.z) / len) * dir;
+      return { x: a.x - tz * lateral, z: a.z + tx * lateral, heading: Math.atan2(-tx, -tz) };
+    };
+
+    // AI racers and traffic ignore collisions: they drive their lanes and pass through everything.
+    // Racer progress uses the same road-sample units as the player, so race position is a direct comparison.
+    const unitsPerSample = roadLength / SAMPLES;
+    const laneOffsets = [-1.2, 0, 1.2];
+    const racers = [];
+    for (let i = 0; i < AI_RACER_COUNT; i++) {
+      racers.push({
+        car: buildCar(AI_COLORS[i % AI_COLORS.length]),
+        progress: -(i + 1) * 14,
+        speed: (26 + rand() * 5) / unitsPerSample,
+        lane: laneOffsets[i % laneOffsets.length]
+      });
+    }
+    const traffic = [];
+    for (let i = 0; i < TRAFFIC_COUNT; i++) {
+      traffic.push({
+        car: buildCar(PARKED_COLORS[(i + 2) % PARKED_COLORS.length]),
+        progress: ((i + 1) * SAMPLES) / (TRAFFIC_COUNT + 1),
+        speed: (9 + rand() * 4) / unitsPerSample,
+        lane: 2.6,
+        dir: -1
+      });
+    }
+    for (const entry of [...racers, ...traffic]) scene.add(entry.car);
 
     return {
       update(dt, elapsed) {
@@ -386,6 +534,20 @@ export const racer = {
         car.position.set(state.x, 0.08, state.z);
         car.rotation.y = state.heading;
 
+        for (const racer of racers) {
+          racer.progress = Math.min(LAPS * SAMPLES, racer.progress + racer.speed * dt);
+          const pose = poseOnLoop(racer.progress, racer.lane, 1);
+          racer.car.position.set(pose.x, 0.08, pose.z);
+          racer.car.rotation.y = pose.heading;
+        }
+        for (const vehicle of traffic) {
+          vehicle.progress += vehicle.dir * vehicle.speed * dt;
+          const pose = poseOnLoop(vehicle.progress, vehicle.lane, vehicle.dir);
+          vehicle.car.position.set(pose.x, 0.08, pose.z);
+          vehicle.car.rotation.y = pose.heading;
+        }
+        const position = 1 + racers.filter((racer) => racer.progress > state.routeProgress).length;
+
         rings.forEach((ring) => {
           ring.mesh.rotation.z += dt * 2;
           if (!ring.taken && ring.mesh.position.distanceTo(car.position) < 3) {
@@ -403,7 +565,7 @@ export const racer = {
         const status = state.finished ? "FINISHED" : `Lap ${state.lap + 1}/${LAPS}`;
         const best = state.bestLap ? ` · Best ${state.bestLap.toFixed(1)}s` : "";
         const surface = state.onRoad ? "Road" : "Grass";
-        hud.textContent = `Racer 3D · ${status} · Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${best}`;
+        hud.textContent = `Racer 3D · ${status} · Pos ${position}/${AI_RACER_COUNT + 1} · Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${best}`;
       }
     };
   }
