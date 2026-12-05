@@ -3,6 +3,7 @@ import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI } from "./lab-robots.js";
+import { SHOP_ITEMS, buyItem, loadWallet } from "./wallet.js";
 
 const ROOM = 30;
 const PLAYER_RADIUS = 0.35;
@@ -612,6 +613,36 @@ function buildComputerPanel(games, launch) {
     }
     content.append(links);
   };
+  let shopNote = null;
+  const renderShop = () => {
+    const wallet = loadWallet();
+    const balance = document.createElement("p");
+    balance.textContent = `Balance: ${wallet.coins} coins`;
+    balance.style.cssText = "font-weight:700;color:#ffd166";
+    const message = document.createElement("p");
+    message.style.cssText = "min-height:1.4em;color:#7dffb2";
+    if (shopNote) {
+      message.textContent = shopNote.message;
+      message.style.color = shopNote.ok ? "#7dffb2" : "#ff7a8a";
+      shopNote = null;
+    }
+    content.append(balance, message);
+    for (const item of SHOP_ITEMS) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:12px;margin-bottom:8px";
+      const label = document.createElement("span");
+      label.textContent = `${item.name} · ${item.price} coins · ${item.note}`;
+      label.style.cssText = "flex:1";
+      const owned = wallet.owned.includes(item.id);
+      const buy = button(owned ? "Owned" : "Buy", () => {
+        shopNote = buyItem(wallet, item.id, globalThis.localStorage);
+        render();
+      });
+      buy.disabled = owned;
+      row.append(label, buy);
+      content.append(row);
+    }
+  };
   const render = () => {
     content.replaceChildren();
     tabBar.replaceChildren(
@@ -627,10 +658,15 @@ function buildComputerPanel(games, launch) {
         tab = "code";
         render();
       }),
+      button(tab === "shop" ? "[Shop]" : "Shop", () => {
+        tab = "shop";
+        render();
+      }),
       button("Close", () => close())
     );
     if (tab === "arcade") renderArcade();
     else if (tab === "code") renderCode();
+    else if (tab === "shop") renderShop();
     else renderBrowser();
   };
   const open = () => {
