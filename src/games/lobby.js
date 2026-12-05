@@ -14,7 +14,20 @@ const BOTTLE_RANGE = 2.2;
 const BENCH_RANGE = 2.6;
 const WALK_SPEED = 7;
 const INTERACT_RANGE = 6;
-const EXTRA_CABINETS = 4;
+const EXTRA_CABINETS = 11;
+const CABINET_ROW_WIDTH = 54;
+// Fuel machines in the lab pay out one unit of fuel for each finished tap challenge.
+const FUEL_MACHINES = [
+  { x: 26, z: -6 },
+  { x: 26, z: 0 },
+  { x: 26, z: 6 },
+  { x: 26, z: 12 },
+];
+const FUEL_RANGE = 2.2;
+const FUEL_CHALLENGE_SECONDS = 8;
+const FUEL_TAPS_TO_WIN = 20;
+const REACTOR_MAX_FUEL = 10;
+const REACTOR_DRAIN_SECONDS = 30;
 const AIRLOCK_RANGE = 4.5;
 const EYE_HEIGHT = 1.65;
 const TURN_SPEED = 2.2;
@@ -461,6 +474,19 @@ function buildLab(THREE, scene) {
   scene.add(housing, core, ring, reactorLight);
   obstacles.push({ minX: REACTOR.x - 1.3, maxX: REACTOR.x + 1.3, minZ: REACTOR.z - 1.3, maxZ: REACTOR.z + 1.3 });
 
+  // Smoke puffs rise from the reactor while it is shut down.
+  const smokeMaterial = new THREE.MeshBasicMaterial({ color: 0x9a9a9a, transparent: true, opacity: 0.35, depthWrite: false });
+  const smoke = new THREE.Group();
+  for (let index = 0; index < 5; index += 1) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), smokeMaterial);
+    puff.position.set(REACTOR.x + (index % 2 - 0.5) * 0.6, 3, REACTOR.z);
+    smoke.add(puff);
+  }
+  smoke.visible = false;
+  scene.add(smoke);
+
+  for (const machine of FUEL_MACHINES) obstacles.push(buildFuelMachine(THREE, scene, machine));
+
   const robots = ROBOT_STARTS.map((start, index) => {
     const robot = buildRobot(THREE, scene, { name: start.name, cx: start.x, cz: start.z }, ROBOT_ACCENTS[index % ROBOT_ACCENTS.length]);
     robot.group.position.set(start.x, 0, start.z);
@@ -487,8 +513,41 @@ function buildLab(THREE, scene) {
         const on = Math.sin(elapsed * 3 + led.phase) > -0.3;
         led.material.color.copy(on ? led.color : dimLed);
       }
+      if (smoke.visible) {
+        smoke.children.forEach((puff, index) => {
+          const rise = (elapsed * 0.6 + index * 0.2) % 1.5;
+          puff.position.y = 2.9 + rise;
+          puff.scale.setScalar(1 + rise * 0.8);
+        });
+      }
+    },
+    setReactorDown(down) {
+      const color = down ? 0xff3b2f : 0x00e5ff;
+      reactorCore.color.setHex(color);
+      reactorCore.emissive.setHex(color);
+      reactorLight.color.setHex(color);
+      smoke.visible = down;
     },
   };
+}
+
+function buildFuelMachine(THREE, scene, { x, z }) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 2.6, 1.4),
+    new THREE.MeshStandardMaterial({ color: 0x1d2a1f, roughness: 0.5, metalness: 0.2 })
+  );
+  body.position.y = 1.3;
+  body.castShadow = true;
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0x7dffb2 }));
+  glass.position.set(-0.72, 1.7, 0);
+  const light = new THREE.PointLight(0x7dffb2, 2.5, 6);
+  light.position.set(-1.2, 2.2, 0);
+  group.add(body, glass, light);
+  scene.add(group);
+  buildSign(THREE, scene, "FUEL", { x, y: 3.3, z }, 1.8);
+  return { minX: x - 0.8, maxX: x + 0.8, minZ: z - 0.8, maxZ: z + 0.8 };
 }
 
 // The lab computer: a game list plus a browser that only opens pages stored in the app, because the app works offline.
@@ -886,7 +945,8 @@ export function lobbyDefinition(games, onPlay) {
       // Extra machines are placeholders with no game attached yet.
       const slots = [...games, ...Array.from({ length: EXTRA_CABINETS }, () => null)];
       const cabinets = slots.map((game, index) => {
-        const x = (index - (slots.length - 1) / 2) * 9;
+        const spacing = Math.min(9, CABINET_ROW_WIDTH / (slots.length - 1));
+        const x = (index - (slots.length - 1) / 2) * spacing;
         const group = new THREE.Group();
         group.position.set(x, 0, backZ);
         const body = new THREE.Mesh(new THREE.BoxGeometry(3, 4.2, 2), cabinetMaterial);
@@ -1014,9 +1074,51 @@ export function lobbyDefinition(games, onPlay) {
       const beakerNames = () =>
         beakerContents.length ? beakerContents.map((id) => CHEMICALS.find((chem) => chem.id === id).name).join(", ") : "empty";
       let readoutIndex = 0;
+      let reactorFuel = REACTOR_MAX_FUEL;
+      let reactorDrain = 0;
+      let reactorDown = false;
+      let carriedFuel = 0;
+      let fuelRun = null;
+      const reactorStatus = () => (reactorDown ? "SHUT DOWN" : "running");
       const readReactor = () => {
-        notify(REACTOR_READOUTS[readoutIndex % REACTOR_READOUTS.length], 6);
+        if (reactorDown) {
+          notify(`Reactor shut down, smoking. Fuel ${reactorFuel}/${REACTOR_MAX_FUEL}. Press E to restart it.`, 6);
+          return;
+        }
+        notify(`${REACTOR_READOUTS[readoutIndex % REACTOR_READOUTS.length]} Fuel ${reactorFuel}/${REACTOR_MAX_FUEL}.`, 6);
         readoutIndex += 1;
+      };
+      const restartReactor = () => {
+        if (reactorFuel <= 0) {
+          notify("No fuel left. Earn fuel at a FUEL machine, then pour it in at the bench.", 6);
+          return;
+        }
+        reactorDown = false;
+        lab.setReactorDown(false);
+        notify("Reactor restarted. The robots are back on shift.", 6);
+      };
+      const pourFuel = () => {
+        const added = Math.min(carriedFuel, REACTOR_MAX_FUEL - reactorFuel);
+        if (added <= 0) {
+          notify("The reactor tank is already full.", 4);
+          return;
+        }
+        carriedFuel -= added;
+        reactorFuel += added;
+        notify(`Poured ${added} fuel into the reactor. Fuel ${reactorFuel}/${REACTOR_MAX_FUEL}.`, 5);
+      };
+      const startFuelRun = () => {
+        fuelRun = { end: clock + FUEL_CHALLENGE_SECONDS, taps: 0 };
+        notify("Tap SPACE as fast as you can!", 3);
+      };
+      const finishFuelRun = () => {
+        if (fuelRun.taps >= FUEL_TAPS_TO_WIN) {
+          carriedFuel += 1;
+          notify("Fuel earned! 1 unit is ready to pour at the bench.", 5);
+        } else {
+          notify(`Too slow: ${fuelRun.taps}/${FUEL_TAPS_TO_WIN} taps. Try again.`, 5);
+        }
+        fuelRun = null;
       };
 
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
@@ -1131,19 +1233,40 @@ export function lobbyDefinition(games, onPlay) {
           ) ?? null;
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
           const nearBottle = lab.bottles.find((bottle) => Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE) ?? null;
+          const nearFuel = FUEL_MACHINES.find((machine) => Math.hypot(player.x - machine.x, player.z - machine.z) < FUEL_RANGE) ?? null;
           const nearBench = Math.hypot(player.x - MIX_BENCH.x, player.z - MIX_BENCH.z) < BENCH_RANGE;
           const nearReactor = Math.hypot(player.x - REACTOR.x, player.z - REACTOR.z) < REACTOR_RANGE;
-          if (justPressed("KeyE") && !computer.isOpen()) {
+          if (justPressed("KeyE") && !computer.isOpen() && !fuelRun) {
             if (nearRobot) talkTo(nearRobot);
             else if (nearTerminal) computer.open();
             else if (nearBottle) addToBeaker(nearBottle.chem);
+            else if (nearFuel) startFuelRun();
+            else if (nearBench && carriedFuel > 0) pourFuel();
             else if (nearBench) mixBeaker();
+            else if (nearReactor && reactorDown) restartReactor();
             else if (nearReactor) readReactor();
             else if (nearest?.game) launch(nearest.game);
           }
+          if (fuelRun) {
+            if (justPressed("Space")) fuelRun.taps += 1;
+            if (clock >= fuelRun.end) finishFuelRun();
+          }
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
-          robotAI.update(dt, elapsed);
+          if (!reactorDown) {
+            robotAI.update(dt, elapsed);
+            reactorDrain += dt;
+            if (reactorDrain >= REACTOR_DRAIN_SECONDS) {
+              reactorDrain = 0;
+              reactorFuel -= 1;
+              if (reactorFuel <= 0) {
+                reactorFuel = 0;
+                reactorDown = true;
+                lab.setReactorDown(true);
+                notify("The reactor ran out of fuel and shut down. The robots have stopped.", 10);
+              }
+            }
+          }
           chatTimer -= dt;
           if (chatTimer <= 0) {
             const speaker = lab.robots[Math.floor(Math.random() * lab.robots.length)];
@@ -1156,7 +1279,9 @@ export function lobbyDefinition(games, onPlay) {
           if (airlockDistance < AIRLOCK_RANGE) launch(airlockGame);
 
           let hudText;
-          if (computer.isOpen()) {
+          if (fuelRun) {
+            hudText = `TAP SPACE ${fuelRun.taps}/${FUEL_TAPS_TO_WIN} · ${Math.max(0, Math.ceil(fuelRun.end - clock))}s left`;
+          } else if (computer.isOpen()) {
             hudText = "Lab computer · click or number keys to launch · Esc to close";
           } else if (nearRobot) {
             hudText = lastRobotLine?.robot === nearRobot
@@ -1166,10 +1291,16 @@ export function lobbyDefinition(games, onPlay) {
             hudText = "Press E or click the computer to use it";
           } else if (nearBottle) {
             hudText = notice && clock < notice.until ? notice.text : `Press E to add ${nearBottle.chem.name} to the beaker`;
+          } else if (nearFuel) {
+            hudText = notice && clock < notice.until ? notice.text : "Press E, then tap SPACE to earn fuel";
           } else if (nearBench) {
-            hudText = notice && clock < notice.until ? notice.text : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
+            hudText = notice && clock < notice.until
+              ? notice.text
+              : carriedFuel > 0
+                ? `Press E to pour ${carriedFuel} fuel into the reactor`
+                : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
           } else if (nearReactor) {
-            hudText = notice && clock < notice.until ? notice.text : "Press E to read the reactor";
+            hudText = notice && clock < notice.until ? notice.text : `Reactor ${reactorStatus()} · fuel ${reactorFuel}/${REACTOR_MAX_FUEL}`;
           } else if (airlockDistance < AIRLOCK_RANGE * 3) {
             hudText = "Walk through the airlock on the left wall to board the space station";
           } else if (nearest) {
