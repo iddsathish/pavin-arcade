@@ -1,8 +1,23 @@
 // A walkable space station behind the arcade portal. It opens with a docking cutscene, then has crew on
-// scripted routes, three consoles that run mini-games, and two easter eggs. Press E or click to interact.
+// scripted routes, three consoles that run mini-games, two easter eggs, and a boss room. Humans and robots
+// live in separate rooms. Press E or click to interact.
 import { blockedBy } from "./lab-nav.js";
+import { BOSSES, createBossFight } from "./bosses.js";
+import { loadWallet, earnCoins } from "./wallet.js";
 
-const HALF = 26;
+const HALF = 40;
+const ROOM_EDGE = 10;
+const DOOR_HALF = 3;
+const BOSS_PADS = [
+  { boss: BOSSES[0], x: 16, z: 18 },
+  { boss: BOSSES[1], x: 30, z: 18 },
+  { boss: BOSSES[2], x: 23, z: 32 },
+];
+const ROBOTS = [
+  { x: 32, z: -30 },
+  { x: 35, z: -20 },
+  { x: 28, z: -16 },
+];
 const WALL_HEIGHT = 10;
 const AIRLOCK_HALF = 3;
 const PLAYER_RADIUS = 0.35;
@@ -12,8 +27,8 @@ const TURN_SPEED = 2.2;
 const TALK_RANGE = 3.5;
 const INTERACT_RANGE = 4.2;
 const CUTSCENE_TIME = 4;
-const SHIP_START_Z = 92;
-const SHIP_END_Z = 18;
+const SHIP_START_Z = 106;
+const SHIP_END_Z = 32;
 const MINI_W = 640;
 const MINI_H = 400;
 const TARGET_RADIUS = 26;
@@ -25,7 +40,7 @@ const PADS = [
   { x: 170, y: 290, color: "#06d6a0" },
   { x: 470, y: 290, color: "#4cc9f0" },
 ];
-const CRATE = { x: -18, z: 18 };
+const CRATE = { x: -30, z: 30 };
 const PLAQUE_X = HALF - 0.06;
 const CREW_LINES = [
   "Keep clear of the ring while the reactor is warm.",
@@ -33,20 +48,21 @@ const CREW_LINES = [
   "If you find the crate, don't tell the robots.",
 ];
 const CREW = [
-  { name: "Ops Lead Mara", task: "logging orbit data", suit: 0x2f6fdb, half: 8, reverse: false, start: 0 },
-  { name: "Engineer Tomo", task: "checking the reactor gauges", suit: 0xe0a100, half: 8, reverse: true, start: 2 },
-  { name: "Cook Haru", task: "restocking the galley", suit: 0xc23b5b, half: 11, reverse: false, start: 1 },
-  { name: "Tech Vale", task: "re-tuning the relays", suit: 0x3fb27a, half: 11, reverse: true, start: 3 },
-  { name: "Navigator Ilse", task: "plotting the next jump", suit: 0x8e5cf0, half: 14, reverse: false, start: 0 },
-  { name: "Medic Quill", task: "stocking the med bay", suit: 0xdedede, half: 14, reverse: true, start: 2 },
+  { name: "Ops Lead Mara", task: "logging orbit data", suit: 0x2f6fdb, half: 7, reverse: false, start: 0 },
+  { name: "Engineer Tomo", task: "checking the reactor gauges", suit: 0xe0a100, half: 7, reverse: true, start: 2 },
+  { name: "Cook Haru", task: "restocking the galley", suit: 0xc23b5b, half: 8, reverse: false, start: 1 },
+  { name: "Tech Vale", task: "re-tuning the relays", suit: 0x3fb27a, half: 8, reverse: true, start: 3 },
+  { name: "Navigator Ilse", task: "plotting the next jump", suit: 0x8e5cf0, half: 6, reverse: false, start: 0 },
+  { name: "Medic Quill", task: "stocking the med bay", suit: 0xdedede, half: 6, reverse: true, start: 2 },
 ];
 const CONSOLES = [
-  { title: "Reactor Tap", x: -18, z: -18, make: reactorTap },
-  { title: "Debris Dodge", x: 18, z: -18, make: debrisDodge },
-  { title: "Crew Memory", x: 18, z: 18, make: crewMemory },
+  { title: "Reactor Tap", x: -18, z: -30, make: reactorTap },
+  { title: "Debris Dodge", x: 18, z: -30, make: debrisDodge },
+  { title: "Crew Memory", x: -18, z: 18, make: crewMemory },
 ];
 const CRATE_MESSAGE = "Crate stencilled COLA-7 · LAB RESERVE. Someone marker-wrote 'Mentos not included'.";
 const PLAQUE_MESSAGE = "Plaque: 'Every cabinet in the arcade started as a sketch on a station like this one.'";
+const ROBOT_LINE = "Robot Bay unit: 'Crew quarters are through the north door. The robots keep this bay running.'";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -68,16 +84,42 @@ export function stationDefinition(onExit) {
         return mesh;
       };
 
-      // Walls with a gap in the south wall for the airlock. The lintel closes the top of the gap.
+      // Outer walls with a gap in the south wall for the airlock. The lintel closes the top of the gap.
       const wallY = WALL_HEIGHT / 2;
-      addBox(HALF * 2, WALL_HEIGHT, 1, 0, wallY, -HALF);
-      addBox(1, WALL_HEIGHT, HALF * 2, -HALF, wallY, 0);
-      addBox(1, WALL_HEIGHT, HALF * 2, HALF, wallY, 0);
+      const walls = [];
+      const addWall = (w, d, x, z) => {
+        addBox(w, WALL_HEIGHT, d, x, wallY, z);
+        walls.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+      };
+      addWall(HALF * 2, 1, 0, -HALF);
+      addWall(1, HALF * 2, -HALF, 0);
+      addWall(1, HALF * 2, HALF, 0);
       const sideWidth = HALF - AIRLOCK_HALF;
       const sideX = (HALF + AIRLOCK_HALF) / 2;
-      addBox(sideWidth, WALL_HEIGHT, 1, -sideX, wallY, HALF);
-      addBox(sideWidth, WALL_HEIGHT, 1, sideX, wallY, HALF);
+      addWall(sideWidth, 1, -sideX, HALF);
+      addWall(sideWidth, 1, sideX, HALF);
       addBox(AIRLOCK_HALF * 2, 4, 1, 0, 8, HALF);
+
+      // Room partitions. Each run is split around a door gap of DOOR_HALF on each side of its centre.
+      const partition = (axis, fixed, from, to, doorAt) => {
+        const runs = [[from, doorAt - DOOR_HALF], [doorAt + DOOR_HALF, to]];
+        for (const [a, b] of runs) {
+          const len = b - a;
+          const mid = (a + b) / 2;
+          if (axis === "x") addWall(1, len, fixed, mid);
+          else addWall(len, 1, mid, fixed);
+        }
+      };
+      // The human quarters (north-west) and robot bay (north-east) sit either side of the north corridor.
+      partition("x", -ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
+      partition("x", ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
+      // The galley (south-west) and boss room (south-east) sit either side of the south corridor.
+      partition("x", -ROOM_EDGE, ROOM_EDGE, HALF, 24);
+      partition("x", ROOM_EDGE, ROOM_EDGE, HALF, 24);
+      partition("z", -ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
+      partition("z", -ROOM_EDGE, ROOM_EDGE, HALF, 24);
+      partition("z", ROOM_EDGE, -HALF, -ROOM_EDGE, -24);
+      partition("z", ROOM_EDGE, ROOM_EDGE, HALF, 24);
 
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
       ceiling.rotation.x = Math.PI / 2;
@@ -99,6 +141,7 @@ export function stationDefinition(onExit) {
       const clickables = [];
       const solids = [
         { minX: -3, maxX: 3, minZ: -3, maxZ: 3 },
+        ...walls,
         ...CONSOLES.map((spot) => ({ minX: spot.x - 1.4, maxX: spot.x + 1.4, minZ: spot.z - 1.4, maxZ: spot.z + 1.4 })),
         { minX: CRATE.x - 1.4, maxX: CRATE.x + 1.4, minZ: CRATE.z - 1.4, maxZ: CRATE.z + 1.4 },
       ];
@@ -156,7 +199,69 @@ export function stationDefinition(onExit) {
       scene.add(plaque);
       clickables.push(plaque);
 
-      // Crew walk a square route around the core. Each member pauses at each corner.
+      // Each room gets its own light so the partitions read clearly.
+      for (const [x, z] of [[-25, -25], [25, -25], [-25, 25], [25, 25]]) {
+        scene.add(new THREE.PointLight(0xdfeeff, 22, 26, 2).translateX(x).translateY(7).translateZ(z));
+      }
+
+      // Human quarters: two bunks.
+      for (const z of [-36, -32]) {
+        const bunk = addBox(2.2, 0.8, 4, -34, 0.4, z);
+        bunk.material = new THREE.MeshStandardMaterial({ color: 0x5b6b8a, roughness: 0.8 });
+        solids.push({ minX: -35.1, maxX: -32.9, minZ: z - 2.1, maxZ: z + 2.1 });
+      }
+
+      // Robot bay: robots stand at their posts with a blinking status light.
+      const robotUnits = ROBOTS.map((spot) => {
+        const unit = buildStationRobot(THREE, metal, trim);
+        unit.position.set(spot.x, 0, spot.z);
+        unit.rotation.y = Math.atan2(-spot.x, -spot.z);
+        scene.add(unit);
+        solids.push({ minX: spot.x - 0.7, maxX: spot.x + 0.7, minZ: spot.z - 0.7, maxZ: spot.z + 0.7 });
+        return unit;
+      });
+
+      // Boss room: each pad is a teleporter. Stepping up and pressing E or clicking starts that fight.
+      const bossPads = BOSS_PADS.map((spot) => {
+        const pad = new THREE.Group();
+        pad.position.set(spot.x, 0, spot.z);
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.2, 2.2, 0.2, 32),
+          new THREE.MeshStandardMaterial({ color: spot.boss.color, emissive: spot.boss.color, emissiveIntensity: 1 })
+        );
+        disc.position.y = 0.1;
+        const label = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.4, 1.2),
+          new THREE.MeshBasicMaterial({
+            map: makeTexture(THREE, 512, 256, (g, w, h) => drawConsole(g, w, h, spot.boss.name)),
+          })
+        );
+        label.position.set(0, 2.4, 0);
+        label.rotation.y = Math.PI;
+        pad.add(disc, label);
+        const action = () => startBoss(spot.boss);
+        disc.userData.action = action;
+        label.userData.action = action;
+        scene.add(pad);
+        clickables.push(disc, label);
+        return { x: spot.x, z: spot.z, boss: spot.boss, action };
+      });
+      scene.add(new THREE.PointLight(0xff5577, 10, 14, 2).translateX(23).translateY(4).translateZ(26));
+
+      // Coins come from the lab wallet, so station wins show up in the lab too.
+      const wallet = loadWallet();
+      const awardCoins = (amount) => {
+        earnCoins(wallet, amount);
+        showMessage(`+${amount} coins. You have ${wallet.coins}.`);
+      };
+      function startBoss(boss) {
+        if (active) return;
+        // A short flash reads as a teleport into the arena.
+        stationTime = 0;
+        fade.style.opacity = "1";
+        openMini(() => createBossFight(boss, awardCoins));
+      }
+
       const crew = CREW.map((member, index) => {
         const h = member.half;
         const corners = [
@@ -327,6 +432,20 @@ export function stationDefinition(onExit) {
             { x: CRATE.x, z: CRATE.z, range: INTERACT_RANGE, label: "Press E to look at the crate", act: () => showMessage(CRATE_MESSAGE) },
             { x: PLAQUE_X - 1.4, z: 0, range: INTERACT_RANGE, label: "Press E to read the plaque", act: () => showMessage(PLAQUE_MESSAGE) },
             { x: 0, z: HALF, range: INTERACT_RANGE, label: "Press E to undock back to the arcade", act: exit },
+            ...bossPads.map((pad) => ({
+              x: pad.x,
+              z: pad.z,
+              range: INTERACT_RANGE,
+              label: `Press E to fight ${pad.boss.name} for ${pad.boss.coins} coins`,
+              act: pad.action,
+            })),
+            ...ROBOTS.map((spot) => ({
+              x: spot.x,
+              z: spot.z,
+              range: TALK_RANGE,
+              label: "Press E to talk to the robot",
+              act: () => showMessage(ROBOT_LINE),
+            })),
             ...crew.map((npc, index) => ({
               x: npc.group.position.x,
               z: npc.group.position.z,
@@ -349,7 +468,7 @@ export function stationDefinition(onExit) {
           messageTime = Math.max(0, messageTime - dt);
           if (messageTime > 0) hud.textContent = messageText;
           else if (best) hud.textContent = best.label;
-          else hud.textContent = "Pavin Station · WASD move · arrows or drag to look · E to interact";
+          else hud.textContent = `Pavin Station · Coins ${wallet.coins} · WASD move · arrows or drag to look · E to interact`;
         }
 
         const fwdX = -Math.sin(player.yaw);
@@ -416,6 +535,9 @@ export function stationDefinition(onExit) {
         update(dt) {
           const pressed = (code) => keys.has(code) && !prevKeys.has(code);
           stepCrew(dt);
+          for (const unit of robotUnits) {
+            unit.userData.light.material.emissiveIntensity = 0.5 + 0.5 * Math.sin(stationTime * 4 + unit.position.x);
+          }
           if (phase === "cutscene") updateCutscene(dt, pressed);
           else updateStation(dt, pressed);
           prevKeys = new Set(keys);
@@ -651,6 +773,21 @@ function drawPlaque(g, w, h) {
   g.font = "26px serif";
   g.fillText("Built by everyone who walked the arcade floor.", w / 2, 140);
   g.fillText("Keep looking around.", w / 2, 185);
+}
+
+function buildStationRobot(THREE, metal, trim) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.7), metal);
+  body.position.y = 0.95;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 0.6), metal);
+  head.position.y = 1.9;
+  head.castShadow = true;
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), trim.clone());
+  light.position.set(0, 1.92, 0.31);
+  group.add(body, head, light);
+  group.userData.light = light;
+  return group;
 }
 
 function buildCrew(THREE, suitColor) {
