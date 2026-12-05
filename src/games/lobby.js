@@ -1,12 +1,11 @@
 // A walkable 3D arcade room. Each cabinet launches its game when you press E or click its screen.
-import { blockedBy } from "./lab-nav.js";
+import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, bottleLabel } from "./lab-chemistry.js";
 import { stationDefinition } from "./station.js";
+import { buildChair, createRobotAI } from "./lab-robots.js";
 
 const ROOM = 30;
 const PLAYER_RADIUS = 0.35;
-const ROBOT_RADIUS = 0.5;
-const ROBOT_SPEED = 2.2;
 const PLAY_TIME = [6, 12];
 const BEAKER_MAX = 4;
 const WALK_SPEED = 7;
@@ -38,10 +37,15 @@ const BENCHES = [
   { x: 12, z: 2 },
   { x: 20, z: 2 },
 ];
+// Chairs sit beside each laptop, offset from the bench centre so the robot faces the screen.
+const SEAT_OFFSET = { x: -0.9, z: 1.4 };
 const ROBOT_STARTS = [
   { name: "Robot K-1", x: 16, z: -4 },
   { name: "Robot V-2", x: 22, z: 16 },
   { name: "Robot B-4", x: 12, z: 18 },
+  { name: "Robot M-7", x: 16, z: -18 },
+  { name: "Robot Q-9", x: 10, z: -15 },
+  { name: "Robot T-3", x: 14, z: 10 },
 ];
 
 function screenTexture(THREE, title, category, action) {
@@ -232,6 +236,7 @@ function buildLab(THREE, scene) {
   const centerX = (ROOM + LAB_WALL_X) / 2;
   const centerZ = (LAB_MAX_Z + LAB_MIN_Z) / 2;
   const obstacles = [];
+  const seats = [];
 
   const tileTexture = canvasTexture(THREE, 128, 128, drawTiles);
   tileTexture.wrapS = THREE.RepeatWrapping;
@@ -306,6 +311,10 @@ function buildLab(THREE, scene) {
       }
     }
     addLaptop(THREE, scene, x - 0.9, 1.06, z, laptopScreen, laptopBase);
+    const seatX = x + SEAT_OFFSET.x;
+    const seatZ = z + SEAT_OFFSET.z;
+    buildChair(THREE, scene, seatX, seatZ);
+    seats.push({ kind: "seat", x: seatX, z: seatZ, angle: Math.PI });
     const flask = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.6, 16), flaskMaterial);
     flask.position.set(x + 1, 1.36, z);
     const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.3, 16), liquidMaterial);
@@ -388,6 +397,7 @@ function buildLab(THREE, scene) {
 
   return {
     robots,
+    seats,
     obstacles,
     bottles,
     beakerTop: new THREE.Vector3(MIX_BENCH.x, 1.95, MIX_BENCH.z),
@@ -596,6 +606,13 @@ export function lobbyDefinition(games, onPlay) {
         { minX: TERMINAL.x - 1.2, maxX: TERMINAL.x + 1.2, minZ: TERMINAL.z - 1.2, maxZ: TERMINAL.z + 1.2 },
       ];
 
+      const navGrid = buildNavGrid(ROOM, solids, 0.3);
+      const robotTargets = [
+        ...lab.seats,
+        ...cabinets.map((cabinet) => ({ kind: "cabinet", x: cabinet.x, z: backZ + 2.2, angle: Math.PI })),
+      ];
+      const robotAI = createRobotAI(lab.robots, robotTargets, navGrid);
+
       const player = { x: 0, z: ROOM - 6, yaw: 0 };
       let prevKeys = new Set();
       const justPressed = (code) => keys.has(code) && !prevKeys.has(code);
@@ -709,6 +726,7 @@ export function lobbyDefinition(games, onPlay) {
           }
           portalRing.rotation.z += dt * 0.8;
           lab.update(elapsed);
+          robotAI.update(dt, elapsed);
           const portalDistance = Math.hypot(player.x - portal.position.x, player.z - portal.position.z);
           if (portalGame && portalDistance < PORTAL_RANGE) launch(portalGame);
 

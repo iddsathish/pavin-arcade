@@ -1,0 +1,102 @@
+import { findPath } from "./lab-nav.js";
+
+export const SEAT_HEIGHT = 0.5;
+const WALK_SPEED = 2.2;
+const WAIT_TIME = [2, 6];
+const BUSY_TIME = [8, 16];
+
+const randomBetween = ([min, max]) => min + Math.random() * (max - min);
+
+export function buildChair(THREE, scene, x, z) {
+  const chair = new THREE.Group();
+  chair.position.set(x, 0, z);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x3a4256, metalness: 0.5, roughness: 0.4 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.8), metal);
+  seat.position.y = SEAT_HEIGHT - 0.05;
+  // The robot faces -z toward the bench, so the backrest sits on the +z side.
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.1), metal);
+  back.position.set(0, SEAT_HEIGHT + 0.45, 0.36);
+  chair.add(seat, back);
+  for (const dx of [-0.3, 0.3]) {
+    for (const dz of [-0.3, 0.3]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, SEAT_HEIGHT - 0.05, 8), metal);
+      leg.position.set(dx, (SEAT_HEIGHT - 0.05) / 2, dz);
+      chair.add(leg);
+    }
+  }
+  scene.add(chair);
+}
+
+// Each robot loops: wait, walk to a free target (a lab seat or an arcade cabinet), use it, then leave.
+// Targets are { kind: "seat" | "cabinet", x, z, angle }, and `angle` is the direction the robot faces.
+export function createRobotAI(robots, targets, navGrid) {
+  const claimed = new Set();
+  for (const robot of robots) {
+    robot.ai = { mode: "wait", timer: Math.random() * 4, route: [], target: null };
+  }
+
+  function assign(robot) {
+    const here = robot.group.position;
+    const order = targets.filter((target) => !claimed.has(target)).sort(() => Math.random() - 0.5);
+    for (const target of order) {
+      const path = findPath(navGrid, { x: here.x, z: here.z }, target);
+      if (!path) continue;
+      claimed.add(target);
+      robot.ai.target = target;
+      robot.ai.route = [...path, { x: target.x, z: target.z }];
+      robot.ai.mode = "walk";
+      here.y = 0;
+      return;
+    }
+    robot.ai.timer = randomBetween(WAIT_TIME);
+  }
+
+  function release(robot) {
+    claimed.delete(robot.ai.target);
+    robot.ai.target = null;
+    robot.group.position.y = 0;
+    robot.arms.forEach((arm) => (arm.rotation.x = 0));
+    robot.ai.mode = "wait";
+    robot.ai.timer = randomBetween(WAIT_TIME);
+  }
+
+  function update(dt, elapsed) {
+    for (const robot of robots) {
+      const { ai } = robot;
+      const position = robot.group.position;
+      if (ai.mode === "wait") {
+        ai.timer -= dt;
+        if (ai.timer <= 0) assign(robot);
+      } else if (ai.mode === "walk") {
+        const next = ai.route[0];
+        const dx = next.x - position.x;
+        const dz = next.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        const step = WALK_SPEED * dt;
+        if (distance > 0.001) robot.group.rotation.y = Math.atan2(dx, dz);
+        if (distance <= step) {
+          position.x = next.x;
+          position.z = next.z;
+          ai.route.shift();
+        } else {
+          position.x += (dx / distance) * step;
+          position.z += (dz / distance) * step;
+        }
+        if (ai.route.length === 0) {
+          robot.group.rotation.y = ai.target.angle;
+          position.y = ai.target.kind === "seat" ? SEAT_HEIGHT : 0;
+          ai.mode = "busy";
+          ai.timer = randomBetween(BUSY_TIME);
+        }
+      } else {
+        ai.timer -= dt;
+        // Arms reach forward and bob while the robot types or plays.
+        const sway = Math.sin(elapsed * 6) * 0.12;
+        robot.arms.forEach((arm) => (arm.rotation.x = -Math.PI / 2 + sway));
+        if (ai.timer <= 0) release(robot);
+      }
+    }
+  }
+
+  return { update };
+}
