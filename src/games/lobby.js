@@ -363,6 +363,7 @@ function buildLab(THREE, scene) {
       }
     }
     addLaptop(THREE, scene, x - 0.9, 1.06, z, laptopScreen, laptopBase);
+    addLaptop(THREE, scene, x + 0.9, 1.06, z, laptopScreen, laptopBase);
     const seatX = x + SEAT_OFFSET.x;
     const seatZ = z + SEAT_OFFSET.z;
     buildChair(THREE, scene, seatX, seatZ);
