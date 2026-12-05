@@ -48,8 +48,7 @@ export function findPath(grid, from, to) {
 
   const cost = new Float64Array(size * size).fill(Infinity);
   const cameFrom = new Int32Array(size * size).fill(-1);
-  const open = new Set([start]);
-  cost[start] = 0;
+  const closed = new Uint8Array(size * size);
   const heuristic = (index) => {
     const dx = (index % size) - (goal % size);
     const dz = Math.floor(index / size) - Math.floor(goal / size);
@@ -57,16 +56,45 @@ export function findPath(grid, from, to) {
   };
   const neighbours = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-  while (open.size > 0) {
-    let current = -1;
-    let best = Infinity;
-    for (const index of open) {
-      const score = cost[index] + heuristic(index);
-      if (score < best) {
-        best = score;
-        current = index;
+  // Min-heap of [score, index]. Stale entries are skipped when popped.
+  const heap = [];
+  const push = (score, index) => {
+    heap.push([score, index]);
+    let k = heap.length - 1;
+    while (k > 0) {
+      const parent = (k - 1) >> 1;
+      if (heap[parent][0] <= heap[k][0]) break;
+      [heap[parent], heap[k]] = [heap[k], heap[parent]];
+      k = parent;
+    }
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0) {
+      heap[0] = last;
+      let k = 0;
+      for (;;) {
+        const left = 2 * k + 1;
+        const right = left + 1;
+        let smallest = k;
+        if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left;
+        if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right;
+        if (smallest === k) break;
+        [heap[smallest], heap[k]] = [heap[k], heap[smallest]];
+        k = smallest;
       }
     }
+    return top[1];
+  };
+
+  cost[start] = 0;
+  push(heuristic(start), start);
+
+  while (heap.length > 0) {
+    const current = pop();
+    if (closed[current]) continue;
+    closed[current] = 1;
     if (current === goal) {
       const path = [];
       for (let node = goal; node !== start; node = cameFrom[node]) {
@@ -76,7 +104,6 @@ export function findPath(grid, from, to) {
       }
       return path.reverse();
     }
-    open.delete(current);
     const ci = current % size;
     const cj = Math.floor(current / size);
     for (const [di, dj] of neighbours) {
@@ -84,7 +111,7 @@ export function findPath(grid, from, to) {
       const nj = cj + dj;
       if (ni < 0 || nj < 0 || ni >= size || nj >= size) continue;
       const next = nj * size + ni;
-      if (blocked[next]) continue;
+      if (blocked[next] || closed[next]) continue;
       // Diagonal steps must not cut the corner of a blocked cell.
       if (di && dj && (blocked[cj * size + ni] || blocked[nj * size + ci])) continue;
       const step = di && dj ? Math.SQRT2 : 1;
@@ -92,7 +119,7 @@ export function findPath(grid, from, to) {
       if (candidate < cost[next]) {
         cost[next] = candidate;
         cameFrom[next] = current;
-        open.add(next);
+        push(candidate + heuristic(next), next);
       }
     }
   }
