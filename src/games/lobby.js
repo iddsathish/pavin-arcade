@@ -1352,6 +1352,27 @@ export function lobbyDefinition(games, onPlay) {
       const scareTint = document.createElement("div");
       scareTint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0";
       renderer.domElement.parentElement?.append(scareTint);
+
+      // Title card: Start reveals Play, and Play drops into the 3D lab.
+      const titleCard = document.createElement("div");
+      titleCard.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#000;color:#e8f4ff;font-family:system-ui,sans-serif;z-index:5";
+      titleCard.innerHTML = `<h1 style="margin:0;font-size:48px;letter-spacing:6px">PAVIN LAB</h1><p style="margin:0;opacity:.7">The station is quiet. Keep it that way.</p>`;
+      const startButton = document.createElement("button");
+      startButton.textContent = "Start";
+      const playButton = document.createElement("button");
+      playButton.textContent = "Play";
+      for (const button of [startButton, playButton]) {
+        button.style.cssText = "padding:10px 36px;font-size:18px;background:#00e5ff;color:#001018;border:0;border-radius:6px;cursor:pointer";
+      }
+      playButton.style.display = "none";
+      titleCard.append(startButton, playButton);
+      renderer.domElement.parentElement?.append(titleCard);
+      startButton.addEventListener("click", () => {
+        startButton.style.display = "none";
+        playButton.style.display = "";
+      });
+      playButton.addEventListener("click", () => titleCard.remove());
+
       let scareTimer = 60;
       let scareStage = "idle";
       let scareLeft = 0;
@@ -2087,6 +2108,7 @@ export function lobbyDefinition(games, onPlay) {
           scene.remove(vents.group);
           scene.remove(secretGroup);
           scareTint.remove();
+          titleCard.remove();
         },
       };
     },
