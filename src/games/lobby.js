@@ -2,7 +2,7 @@
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { createDebris } from "./lab-debris.js";
-import { OUTAGE_FEAR, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
+import { OUTAGE_FEAR, addElectricalPanel, addVentGrilles, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
@@ -1247,6 +1247,14 @@ export function lobbyDefinition(games, onPlay) {
       let fearSaveTimer = 0;
       const monster = createMonster(THREE, scene);
       const playStep = createStepSound();
+      const panel = addElectricalPanel(THREE, scene, -29.6, 8, Math.PI / 2);
+      const vents = addVentGrilles(THREE, scene, [
+        [-12, 3.2, -29.6],
+        [0, 3.2, -29.6],
+        [12, 3.2, -29.6],
+      ]);
+      let glimpseTimer = 20;
+      let restoreFlicker = 0;
       // Secret room: teleport pads in the lab lead to a hidden chamber past the east wall. A pad inside returns the player.
       const SECRET = { x: ROOM + 12, z: 0 };
       const secretGroup = new THREE.Group();
@@ -1442,6 +1450,7 @@ export function lobbyDefinition(games, onPlay) {
       };
       const restorePower = () => {
         powerOut = false;
+        restoreFlicker = 2;
         outageTimer = 120 + Math.random() * 120;
         notify("Power restored.", 4);
       };
@@ -1923,6 +1932,25 @@ export function lobbyDefinition(games, onPlay) {
             notify("Something is loose on the station.", 8);
           }
           monster.update(dt, player.x, player.z, solids, playStep);
+          if (!monster.emerged) {
+            glimpseTimer -= dt * (0.5 + fear + (powerOut ? 1 : 0));
+            if (glimpseTimer <= 0) {
+              glimpseTimer = 12 + Math.random() * 18;
+              let gx = player.x;
+              let gz = player.z;
+              for (let tries = 0; tries < 10 && Math.hypot(gx - player.x, gz - player.z) < 8; tries += 1) {
+                gx = (Math.random() * 2 - 1) * (ROOM - 3);
+                gz = (Math.random() * 2 - 1) * (ROOM - 3);
+              }
+              monster.glimpse(gx, gz, 1.2);
+            }
+          }
+          panel.update(powerOut);
+          vents.update(dt, !powerOut);
+          if (powerOut && Math.random() < dt * 1.5) {
+            labEffects.spawn(new THREE.Vector3(-29.6, 2.2, 8), "fizz");
+          }
+          if (restoreFlicker > 0) restoreFlicker -= dt;
           if (monster.emerged && Math.hypot(player.x - monster.group.position.x, player.z - monster.group.position.z) < 1.2) {
             monster.hide();
             fear = 0.5;
@@ -1951,7 +1979,7 @@ export function lobbyDefinition(games, onPlay) {
           }
           blackout += ((dark ? 1 : 0) - blackout) * Math.min(1, dt * 1.5);
           // Past half fear the lights stutter; the stutter grows with fear.
-          const stutter = fear > 0.5 && Math.random() < (fear - 0.5) * dt * 3 ? 0.3 : 1;
+          const stutter = (restoreFlicker > 0 && Math.random() < 0.5) || (fear > 0.5 && Math.random() < (fear - 0.5) * dt * 3) ? 0.3 : 1;
           for (const { light, base } of litBase) light.intensity = base * (1 - 0.95 * blackout) * stutter;
           if (!reactorDown && !powerOut) {
             robotAI.update(dt, elapsed);
@@ -2055,6 +2083,8 @@ export function lobbyDefinition(games, onPlay) {
           debris.dispose();
           saveFear(fear);
           scene.remove(monster.group);
+          scene.remove(panel.group);
+          scene.remove(vents.group);
           scene.remove(secretGroup);
           scareTint.remove();
         },
