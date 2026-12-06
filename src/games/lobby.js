@@ -67,8 +67,6 @@ const LAB_DOOR_FROM = 8;
 const LAB_DOOR_TO = 14;
 const LAB_MIN_Z = -24;
 const LAB_MAX_Z = 28;
-const ANOMALY_MIN_Z = 28;  // Start right at the lab boundary
-const ANOMALY_MAX_Z = 50;  // Extended unfinished area beyond the lab
 const BENCHES = [
   { x: 12, z: -10 },
   { x: 20, z: -10 },
@@ -1304,36 +1302,6 @@ export function lobbyDefinition(games, onPlay) {
       scene.add(secretGroup);
       let secretCooldown = 0;
 
-      // Old lab aesthetic: add vintage computers and glass test tubes with anomalous materials
-      const addOldLab = () => {
-        const computerMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, roughness: 0.9, metalness: 0.2 });
-        const screenMaterial = new THREE.MeshStandardMaterial({ color: 0x0a3030, emissive: 0x00aa66, emissiveIntensity: 0.4 });
-        // Vintage computer stations in the secret room
-        for (let i = 0; i < 3; i++) {
-          const posX = SECRET.x - 4 + i * 2;
-          const posZ = SECRET.z - 7;
-          const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.1), screenMaterial);
-          monitor.position.set(posX, 1.2, posZ);
-          secretGroup.add(monitor);
-          const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.15), computerMaterial);
-          bezel.position.set(posX, 0.8, posZ);
-          secretGroup.add(bezel);
-        }
-        // Glass test tubes with glowing anomalous materials
-        const glassM = new THREE.MeshStandardMaterial({ color: 0x00ff88, transparent: true, opacity: 0.5, emissive: 0x00ff88, emissiveIntensity: 1.5, metalness: 0, roughness: 0.3 });
-        for (let i = 0; i < 5; i++) {
-          const tubeX = SECRET.x + 2 - i * 1;
-          const tubeZ = SECRET.z + 4;
-          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.8, 8), glassM);
-          tube.position.set(tubeX, 0.5, tubeZ);
-          secretGroup.add(tube);
-          const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.6, 8), new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 1 }));
-          liquid.position.set(tubeX, 0.5, tubeZ);
-          secretGroup.add(liquid);
-        }
-      };
-      addOldLab();
-
       // Secret arcade: a broken robot in the hidden room hands out coins. Feeding it a coin powers the secret arcade cabinet,
       // which is plugged into a special machine that shows an Easter egg.
       const SECRET_ROBOT = { x: SECRET.x - 3.5, z: SECRET.z - 3.5 };
@@ -1396,90 +1364,6 @@ export function lobbyDefinition(games, onPlay) {
       };
 
       // Scares: the fear meter builds slowly. Once it passes a small threshold, the station flashes red, glitches, then returns to normal.
-      const anomalyGroup = new THREE.Group();
-      scene.add(anomalyGroup);
-      // Gray concrete walls for the unfinished anomaly zone
-      const anomalyMaterial = new THREE.MeshStandardMaterial({ color: 0x303030, roughness: 0.95, metalness: 0 });
-      const addAnomalyWall = (w, h, d, x, y, z) => {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), anomalyMaterial);
-        mesh.position.set(x, y, z);
-        anomalyGroup.add(mesh);
-        const obs = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 };
-        solids.push(obs);
-      };
-      // Walls enclosing the anomaly zone
-      addAnomalyWall(ROOM * 2, 7, 1, 0, 3.5, ANOMALY_MAX_Z);  // North wall
-      addAnomalyWall(ROOM * 2, 7, 1, 0, 3.5, ANOMALY_MIN_Z);  // South wall (at LAB boundary)
-      addAnomalyWall(1, 7, ANOMALY_MAX_Z - ANOMALY_MIN_Z, -ROOM, 3.5, (ANOMALY_MIN_Z + ANOMALY_MAX_Z) / 2);  // West wall
-      addAnomalyWall(1, 7, ANOMALY_MAX_Z - ANOMALY_MIN_Z, ROOM, 3.5, (ANOMALY_MIN_Z + ANOMALY_MAX_Z) / 2);  // East wall
-      // Dim lighting in the anomaly zone
-      const anomalyLight = new THREE.PointLight(0x1a3a4a, 1, 30);
-      anomalyLight.position.set(0, 4, (ANOMALY_MIN_Z + ANOMALY_MAX_Z) / 2);
-      anomalyGroup.add(anomalyLight);
-      
-      // Crawlable vents in the anomaly zone
-      const ventMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, roughness: 0.8, metalness: 0.4 });
-      const addCrawlVent = (x, z, length, horizontal) => {
-        const vent = new THREE.Mesh(
-          new THREE.BoxGeometry(horizontal ? length : 0.6, 0.6, horizontal ? 0.6 : length),
-          ventMaterial
-        );
-        vent.position.set(x, 2.5, z);
-        anomalyGroup.add(vent);
-        return { x, z, length, horizontal, centerX: x, centerZ: z };
-      };
-      const crawlVents = [
-        addCrawlVent(-25, 32, 8, true),   // West vent corridor
-        addCrawlVent(25, 40, 8, true),    // East vent corridor
-        addCrawlVent(-10, 48, 6, false),  // North vent
-      ];
-
-      // Create a chasing entity that hunts in the anomaly zone
-      const createAnomalyHunter = () => {
-        const hunterGroup = new THREE.Group();
-        const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.8, metalness: 0.3 });
-        const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0xff1a1a, emissive: 0xff1a1a, emissiveIntensity: 2 });
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.5, 0.8), bodyMaterial);
-        hunterGroup.add(body);
-        for (const sx of [-0.2, 0.2]) {
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), eyeMaterial);
-          eye.position.set(sx, 0.3, 0.5);
-          hunterGroup.add(eye);
-        }
-        anomalyGroup.add(hunterGroup);
-        let hunterX = 0, hunterZ = 35, hunterVX = 0, hunterVZ = 0;
-        hunterGroup.position.set(hunterX, 0.5, hunterZ);
-        return {
-          update(dt, pX, pZ) {
-            const dx = pX - hunterX, dz = pZ - hunterZ;
-            const dist = Math.hypot(dx, dz);
-            if (dist > 0.1 && dist < 25) {
-              hunterVX += (dx / dist) * 8 * dt;
-              hunterVZ += (dz / dist) * 8 * dt;
-            }
-            const speedLimit = 6;
-            const speed = Math.hypot(hunterVX, hunterVZ);
-            if (speed > speedLimit) {
-              hunterVX *= speedLimit / speed;
-              hunterVZ *= speedLimit / speed;
-            }
-            hunterVX *= 0.85;  // Drag
-            hunterVZ *= 0.85;
-            hunterX += hunterVX * dt;
-            hunterZ += hunterVZ * dt;
-            // Keep in bounds
-            hunterX = Math.max(-ROOM + 1, Math.min(ROOM - 1, hunterX));
-            hunterZ = Math.max(ANOMALY_MIN_Z + 1, Math.min(ANOMALY_MAX_Z - 1, hunterZ));
-            hunterGroup.position.set(hunterX, 0.5, hunterZ);
-            // Face the player
-            hunterGroup.lookAt(pX, 0.5, pZ);
-            return { x: hunterX, z: hunterZ };
-          },
-          getPosition() { return { x: hunterX, z: hunterZ }; },
-        };
-      };
-      const anomalyHunter = createAnomalyHunter();
-
       const scareTint = document.createElement("div");
       scareTint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0";
       renderer.domElement.parentElement?.append(scareTint);
@@ -2025,16 +1909,15 @@ export function lobbyDefinition(games, onPlay) {
             const inFuelRoom = player.z > ROOM - 1;
             const inFuelDoor = player.x > FUEL_ROOM_DOOR_FROM && player.x < FUEL_ROOM_DOOR_TO;
             const inSecret = player.x > ROOM + 1;
-            // If in secret room, don't allow access to fuel room (block power areas from secret room)
             const minX = inVault ? VAULT.x - 4 : inSecret ? SECRET.x - 4 : inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
             const maxX = inVault ? VAULT.x + 4 : inSecret ? SECRET.x + 4 : ROOM - 2;
             let nextX = Math.min(maxX, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && !glassCrumbledAt(player.z) && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
             if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS) && !robotBlocks(nextX, player.z)) player.x = nextX;
-            // Block secret room from accessing fuel room area
-            const minZ = inVault ? VAULT.z - 4 : inSecret ? Math.max(SECRET.z - 4, LAB_MAX_Z - 1) : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
-            const maxZ = inVault ? VAULT.z + 4 : inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ANOMALY_MAX_Z;
+            // The glass wall blocks the lab's south edge except at the fuel room doorway.
+            const minZ = inVault ? VAULT.z - 4 : inSecret ? SECRET.z - 4 : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
+            const maxZ = inVault ? VAULT.z + 4 : inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
             const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
             if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS) && !robotBlocks(player.x, nextZ)) player.z = nextZ;
           }
@@ -2147,15 +2030,6 @@ export function lobbyDefinition(games, onPlay) {
           panel.update(powerOut);
           vents.update(dt, !powerOut);
           crawler.update(dt, powerOut);
-          const inAnomaly = player.z > ANOMALY_MIN_Z;
-          if (inAnomaly) {
-            const hunterPos = anomalyHunter.update(dt, player.x, player.z);
-            const toHunter = Math.hypot(player.x - hunterPos.x, player.z - hunterPos.z);
-            if (toHunter < 0.9) {
-              player.z = ANOMALY_MIN_Z + 1;
-              notify("The entity forces you back.", 4);
-            }
-          }
           if (powerOut && Math.random() < dt * 1.5) {
             labEffects.spawn(new THREE.Vector3(-29.6, 2.2, 8), "fizz");
           }
@@ -2301,7 +2175,6 @@ export function lobbyDefinition(games, onPlay) {
           scene.remove(panel.group);
           scene.remove(vents.group);
           crawler.dispose();
-          scene.remove(anomalyGroup);
           scene.remove(secretGroup);
           scareTint.remove();
           titleCard.remove();
