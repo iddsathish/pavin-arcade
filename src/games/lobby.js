@@ -2033,8 +2033,8 @@ export function lobbyDefinition(games, onPlay) {
             if (!inDoorway && !glassCrumbledAt(player.z) && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
             if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS) && !robotBlocks(nextX, player.z)) player.x = nextX;
             // Block secret room from accessing fuel room area
-            const minZ = inVault ? VAULT.z - 4 : inSecret ? Math.max(SECRET.z - 4, LAB_MAX_Z - 1) : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
-            const maxZ = inVault ? VAULT.z + 4 : inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ANOMALY_MAX_Z;
+            const minZ = inVault ? VAULT.z - 4 : inSecret ? SECRET.z - 4 : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
+            const maxZ = inVault ? VAULT.z + 4 : inSecret ? Math.min(SECRET.z + 4, LAB_MAX_Z - 1) : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ANOMALY_MAX_Z;
             const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
             if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS) && !robotBlocks(player.x, nextZ)) player.z = nextZ;
           }
