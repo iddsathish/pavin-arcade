@@ -1251,6 +1251,72 @@ export function lobbyDefinition(games, onPlay) {
         [-18, -14, 0.9],
         [4, 18, 1.2],
       ]);
+      // Secret room: teleport pads in the lab lead to a hidden chamber past the east wall. A pad inside returns the player.
+      const SECRET = { x: ROOM + 12, z: 0 };
+      const secretGroup = new THREE.Group();
+      const secretWallMaterial = new THREE.MeshStandardMaterial({ color: 0x2a1622, roughness: 0.8 });
+      const addSecretWall = (w, h, d, x, y, z) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), secretWallMaterial);
+        wall.position.set(x, y, z);
+        secretGroup.add(wall);
+      };
+      addSecretWall(10, 4, 0.4, SECRET.x, 2, SECRET.z - 5);
+      addSecretWall(10, 4, 0.4, SECRET.x, 2, SECRET.z + 5);
+      addSecretWall(0.4, 4, 10, SECRET.x - 5, 2, SECRET.z);
+      addSecretWall(0.4, 4, 10, SECRET.x + 5, 2, SECRET.z);
+      const secretLight = new THREE.PointLight(0xff3050, 3, 12);
+      secretLight.position.set(SECRET.x, 3, SECRET.z);
+      secretGroup.add(secretLight);
+      const padGeometry = new THREE.CircleGeometry(1, 24);
+      const secretPads = [
+        { x: -24, z: 22, to: { x: SECRET.x, z: SECRET.z - 2 } },
+        { x: 24, z: -22, to: { x: SECRET.x, z: SECRET.z - 2 } },
+        { x: -6, z: 25, to: { x: SECRET.x, z: SECRET.z - 2 } },
+        { x: SECRET.x, z: SECRET.z + 3, to: { x: -20, z: 18 } },
+      ];
+      for (const pad of secretPads) {
+        const mesh = new THREE.Mesh(padGeometry, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.55 }));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(pad.x, 0.05, pad.z);
+        secretGroup.add(mesh);
+      }
+      scene.add(secretGroup);
+      let secretCooldown = 0;
+
+      // Scares: the fear meter builds slowly. Once it passes a small threshold, the station flashes red, glitches, then returns to normal.
+      const scareTint = document.createElement("div");
+      scareTint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0";
+      renderer.domElement.parentElement?.append(scareTint);
+      let scareTimer = 60;
+      let scareStage = "idle";
+      let scareLeft = 0;
+      const updateScare = (dt) => {
+        if (scareStage === "idle") {
+          if (fear > 0.1) scareTimer -= dt * (0.5 + fear);
+          if (scareTimer <= 0) {
+            scareStage = "red";
+            scareLeft = 0.9;
+            scareTimer = 80 - fear * 50 + Math.random() * 40;
+          }
+        } else {
+          scareLeft -= dt;
+          if (scareLeft <= 0) {
+            if (scareStage === "red") {
+              scareStage = "glitch";
+              scareLeft = 1.4;
+            } else {
+              scareStage = "idle";
+            }
+          }
+        }
+        scareTint.style.opacity = scareStage === "idle" ? "0" : "1";
+        if (scareStage === "red") scareTint.style.background = "rgba(160,0,20,0.45)";
+        if (scareStage === "glitch") {
+          const roll = Math.random();
+          scareTint.style.background = roll < 0.4 ? "rgba(0,0,0,0.9)" : roll < 0.7 ? "rgba(0,229,255,0.2)" : "rgba(160,0,20,0.5)";
+        }
+      };
+
       let clock = 0;
       let notice = null;
       const notify = (text, seconds = 5) => {
@@ -1694,14 +1760,16 @@ export function lobbyDefinition(games, onPlay) {
             // Move one axis at a time so the player slides along furniture instead of sticking.
             const inFuelRoom = player.z > ROOM - 1;
             const inFuelDoor = player.x > FUEL_ROOM_DOOR_FROM && player.x < FUEL_ROOM_DOOR_TO;
-            const minX = inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
-            let nextX = Math.min(ROOM - 2, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
+            const inSecret = player.x > ROOM + 1;
+            const minX = inSecret ? SECRET.x - 4 : inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
+            const maxX = inSecret ? SECRET.x + 4 : ROOM - 2;
+            let nextX = Math.min(maxX, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && !glassCrumbledAt(player.z) && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
             if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS) && !robotBlocks(nextX, player.z)) player.x = nextX;
             // The glass wall blocks the lab's south edge except at the fuel room doorway.
-            const minZ = inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
-            const maxZ = inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
+            const minZ = inSecret ? SECRET.z - 4 : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
+            const maxZ = inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
             const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
             if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS) && !robotBlocks(player.x, nextZ)) player.z = nextZ;
           }
@@ -1796,6 +1864,18 @@ export function lobbyDefinition(games, onPlay) {
             fear = 0.5;
             saveFear(fear);
             notify("It caught you. It is gone for now, but it is still on the station.", 8);
+          }
+          updateScare(dt);
+          if (secretCooldown > 0) {
+            secretCooldown -= dt;
+          } else {
+            const pad = secretPads.find((entry) => Math.hypot(player.x - entry.x, player.z - entry.z) < 1);
+            if (pad) {
+              player.x = pad.to.x;
+              player.z = pad.to.z;
+              secretCooldown = 1.5;
+              notify(pad.to.x > ROOM ? "A hidden chamber behind the east wall. The lights hum." : "Back in the lab.", 4);
+            }
           }
           const dark = reactorDown || powerOut;
           // Robots slump and their visors go dark when the reactor is down or power is cut; stunned robots tilt and flash orange.
@@ -1909,6 +1989,8 @@ export function lobbyDefinition(games, onPlay) {
           debris.dispose();
           saveFear(fear);
           scene.remove(monster.group);
+          scene.remove(secretGroup);
+          scareTint.remove();
         },
       };
     },
