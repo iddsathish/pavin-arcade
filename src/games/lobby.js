@@ -1356,7 +1356,8 @@ export function lobbyDefinition(games, onPlay) {
       // Title card: Start reveals Play, and Play drops into the 3D lab.
       const titleCard = document.createElement("div");
       titleCard.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#000;color:#e8f4ff;font-family:system-ui,sans-serif;z-index:5";
-      titleCard.innerHTML = `<h1 style="margin:0;font-size:48px;letter-spacing:6px">PAVIN LAB</h1><p style="margin:0;opacity:.7">The station is quiet. Keep it that way.</p>`;
+      titleCard.innerHTML = `<h1 style="margin:0;font-size:48px;letter-spacing:6px">PAVIN LAB</h1><p style="margin:0;opacity:.7">The station is quiet. Keep it that way.</p><pre class="boot-log" style="margin:0;min-height:260px;width:min(560px,90vw);font:14px/1.5 Consolas,monospace;color:#7fffb2;white-space:pre-wrap"></pre>`;
+      const bootLog = titleCard.querySelector(".boot-log");
       const startButton = document.createElement("button");
       startButton.textContent = "Start";
       const playButton = document.createElement("button");
@@ -1367,9 +1368,53 @@ export function lobbyDefinition(games, onPlay) {
       playButton.style.display = "none";
       titleCard.append(startButton, playButton);
       renderer.domElement.parentElement?.append(titleCard);
+      const BOOT_LINES = [
+        "PAVIN STATION BIOS v3.2",
+        "Checking memory ... 640K OK",
+        "Mounting lab storage ... OK",
+        "Starting reactor telemetry ... OK",
+        "Calibrating robot S-6 ... OK",
+        "Ventilation fans ... OK",
+        "Electrical panel ... OK",
+        "Security room ... LINK DOWN",
+        "Rerouting power ... OK",
+        "Loading arcade cabinets ... 4 OK",
+        "Shadow sensor ... NO RESPONSE",
+        "Welcome back, technician.",
+      ];
+      const playBootSound = () => {
+        const audio = new (window.AudioContext || window.webkitAudioContext)();
+        const hum = audio.createOscillator();
+        const humGain = audio.createGain();
+        hum.type = "sawtooth";
+        hum.frequency.value = 60;
+        humGain.gain.setValueAtTime(0, audio.currentTime);
+        humGain.gain.linearRampToValueAtTime(0.05, audio.currentTime + 0.5);
+        humGain.gain.linearRampToValueAtTime(0, audio.currentTime + 2.4);
+        hum.connect(humGain).connect(audio.destination);
+        hum.start();
+        hum.stop(audio.currentTime + 2.5);
+        const beep = audio.createOscillator();
+        const beepGain = audio.createGain();
+        beep.frequency.setValueAtTime(400, audio.currentTime + 1.6);
+        beep.frequency.exponentialRampToValueAtTime(1200, audio.currentTime + 2.2);
+        beepGain.gain.setValueAtTime(0.0001, audio.currentTime + 1.6);
+        beepGain.gain.exponentialRampToValueAtTime(0.15, audio.currentTime + 1.7);
+        beepGain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 2.3);
+        beep.connect(beepGain).connect(audio.destination);
+        beep.start(audio.currentTime + 1.6);
+        beep.stop(audio.currentTime + 2.4);
+        setTimeout(() => audio.close(), 3000);
+      };
       startButton.addEventListener("click", () => {
         startButton.style.display = "none";
-        playButton.style.display = "";
+        playBootSound();
+        BOOT_LINES.forEach((line, index) => {
+          setTimeout(() => {
+            bootLog.textContent += `${line}\n`;
+            if (index === BOOT_LINES.length - 1) playButton.style.display = "";
+          }, 200 + index * 220);
+        });
       });
       playButton.addEventListener("click", () => titleCard.remove());
 
