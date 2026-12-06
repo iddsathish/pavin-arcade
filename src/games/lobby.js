@@ -77,6 +77,10 @@ const BENCHES = [
 const SEAT_OFFSET = { x: -0.9, z: 1.4 };
 // The reactor stands in the fuel room, clear of the door, forge, and generators.
 const REACTOR = { x: 11, z: 34 };
+// A hidden vault south of the fuel room, reached through a faint pad beside the reactor.
+const VAULT = { x: REACTOR.x, z: FUEL_ROOM_MAX_Z + 14 };
+const VAULT_KEY = "pavin-lab-vault";
+const VAULT_REWARD = 25;
 const REACTOR_RANGE = 3;
 const REACTOR_READOUTS = [
   "Core temperature 412 K, stable.",
@@ -1268,6 +1272,13 @@ export function lobbyDefinition(games, onPlay) {
       addSecretWall(10, 4, 0.4, SECRET.x, 2, SECRET.z + 5);
       addSecretWall(0.4, 4, 10, SECRET.x - 5, 2, SECRET.z);
       addSecretWall(0.4, 4, 10, SECRET.x + 5, 2, SECRET.z);
+      addSecretWall(10, 4, 0.4, VAULT.x, 2, VAULT.z - 5);
+      addSecretWall(10, 4, 0.4, VAULT.x, 2, VAULT.z + 5);
+      addSecretWall(0.4, 4, 10, VAULT.x - 5, 2, VAULT.z);
+      addSecretWall(0.4, 4, 10, VAULT.x + 5, 2, VAULT.z);
+      const vaultLight = new THREE.PointLight(0x00e5ff, 2.5, 12);
+      vaultLight.position.set(VAULT.x, 3, VAULT.z);
+      secretGroup.add(vaultLight);
       const secretLight = new THREE.PointLight(0xff3050, 3, 12);
       secretLight.position.set(SECRET.x, 3, SECRET.z);
       secretGroup.add(secretLight);
@@ -1277,9 +1288,12 @@ export function lobbyDefinition(games, onPlay) {
         { x: 24, z: -22, to: { x: SECRET.x, z: SECRET.z - 2 } },
         { x: -6, z: 25, to: { x: SECRET.x, z: SECRET.z - 2 } },
         { x: SECRET.x, z: SECRET.z + 3, to: { x: -20, z: 18 } },
+        // Faint pad beside the reactor. Reaching the vault pays a one-time reward.
+        { x: REACTOR.x - 5, z: REACTOR.z + 4, to: { x: VAULT.x, z: VAULT.z - 2 }, alpha: 0.12, vault: true },
+        { x: VAULT.x, z: VAULT.z + 3, to: { x: REACTOR.x - 5, z: REACTOR.z + 6 } },
       ];
       for (const pad of secretPads) {
-        const mesh = new THREE.Mesh(padGeometry, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.55 }));
+        const mesh = new THREE.Mesh(padGeometry, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: pad.alpha ?? 0.55 }));
         mesh.rotation.x = -Math.PI / 2;
         mesh.position.set(pad.x, 0.05, pad.z);
         secretGroup.add(mesh);
@@ -1890,18 +1904,19 @@ export function lobbyDefinition(games, onPlay) {
             const moveX = -sin * f + cos * s;
             const moveZ = -cos * f - sin * s;
             // Move one axis at a time so the player slides along furniture instead of sticking.
+            const inVault = player.z > VAULT.z - 6;
             const inFuelRoom = player.z > ROOM - 1;
             const inFuelDoor = player.x > FUEL_ROOM_DOOR_FROM && player.x < FUEL_ROOM_DOOR_TO;
             const inSecret = player.x > ROOM + 1;
-            const minX = inSecret ? SECRET.x - 4 : inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
-            const maxX = inSecret ? SECRET.x + 4 : ROOM - 2;
+            const minX = inVault ? VAULT.x - 4 : inSecret ? SECRET.x - 4 : inFuelRoom ? LAB_WALL_X + PLAYER_RADIUS : -ROOM + 2;
+            const maxX = inVault ? VAULT.x + 4 : inSecret ? SECRET.x + 4 : ROOM - 2;
             let nextX = Math.min(maxX, Math.max(minX, player.x + moveX * WALK_SPEED * dt));
             const inDoorway = player.z > LAB_DOOR_FROM && player.z < LAB_DOOR_TO;
             if (!inDoorway && !glassCrumbledAt(player.z) && player.x <= LAB_WALL_X && nextX > LAB_WALL_X) nextX = LAB_WALL_X;
             if (!blockedBy(playerSolids, nextX, player.z, PLAYER_RADIUS) && !robotBlocks(nextX, player.z)) player.x = nextX;
             // The glass wall blocks the lab's south edge except at the fuel room doorway.
-            const minZ = inSecret ? SECRET.z - 4 : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
-            const maxZ = inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
+            const minZ = inVault ? VAULT.z - 4 : inSecret ? SECRET.z - 4 : inFuelRoom && !inFuelDoor ? ROOM - 1 : LAB_MIN_Z;
+            const maxZ = inVault ? VAULT.z + 4 : inSecret ? SECRET.z + 4 : inFuelRoom || inFuelDoor ? FUEL_ROOM_MAX_Z - 2 : ROOM - 2;
             const nextZ = Math.min(maxZ, Math.max(minZ, player.z + moveZ * WALK_SPEED * dt));
             if (!blockedBy(playerSolids, player.x, nextZ, PLAYER_RADIUS) && !robotBlocks(player.x, nextZ)) player.z = nextZ;
           }
@@ -2032,7 +2047,13 @@ export function lobbyDefinition(games, onPlay) {
               player.x = pad.to.x;
               player.z = pad.to.z;
               secretCooldown = 1.5;
-              notify(pad.to.x > ROOM ? "A hidden chamber behind the east wall. The lights hum." : "Back in the lab.", 4);
+              if (pad.vault && !globalThis.localStorage?.getItem(VAULT_KEY)) {
+                globalThis.localStorage?.setItem(VAULT_KEY, "1");
+                earnCoins(loadWallet(), VAULT_REWARD, globalThis.localStorage);
+                notify(`A sealed reactor vault. A cache of ${VAULT_REWARD} coins waits inside.`, 8);
+              } else {
+                notify(pad.to.z > ROOM + 10 ? "The vault hums. Nothing else here moves." : pad.to.x > ROOM ? "A hidden chamber behind the east wall. The lights hum." : "Back in the lab.", 4);
+              }
             }
           }
           const dark = reactorDown || powerOut;
