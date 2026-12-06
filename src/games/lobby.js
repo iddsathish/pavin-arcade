@@ -2,6 +2,7 @@
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { createDebris } from "./lab-debris.js";
+import { OUTAGE_FEAR, addFloorStains, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
@@ -1239,6 +1240,17 @@ export function lobbyDefinition(games, onPlay) {
         if (object.isLight) litBase.push({ light: object, base: object.intensity });
       });
       let blackout = 0;
+      // Fear builds over time and during outages, and is saved so it carries across sessions.
+      let fear = loadFear();
+      let fearSaveTimer = 0;
+      const monster = createMonster(THREE, scene);
+      const playStep = createStepSound();
+      addFloorStains(THREE, scene, [
+        [-9, 12, 1.1],
+        [11, -6, 1.4],
+        [-18, -14, 0.9],
+        [4, 18, 1.2],
+      ]);
       let clock = 0;
       let notice = null;
       const notify = (text, seconds = 5) => {
@@ -1302,6 +1314,7 @@ export function lobbyDefinition(games, onPlay) {
       const startOutage = () => {
         powerOut = true;
         outageLeft = 25;
+        fear = Math.min(1, fear + OUTAGE_FEAR);
         notify("Power cut. Something is in the wires.", 6);
       };
       const restorePower = () => {
@@ -1767,6 +1780,23 @@ export function lobbyDefinition(games, onPlay) {
             outageTimer -= dt;
             if (outageTimer <= 0) startOutage();
           }
+          fear = fearTick(fear, dt);
+          fearSaveTimer += dt;
+          if (fearSaveTimer >= 5) {
+            fearSaveTimer = 0;
+            saveFear(fear);
+          }
+          if (fear >= 1 && !monster.emerged) {
+            monster.emerge(-ROOM + 3, -ROOM + 3);
+            notify("Something is loose on the station.", 8);
+          }
+          monster.update(dt, player.x, player.z, solids, playStep);
+          if (monster.emerged && Math.hypot(player.x - monster.group.position.x, player.z - monster.group.position.z) < 1.2) {
+            monster.hide();
+            fear = 0.5;
+            saveFear(fear);
+            notify("It caught you. It is gone for now, but it is still on the station.", 8);
+          }
           const dark = reactorDown || powerOut;
           // Robots slump and their visors go dark when the reactor is down or power is cut; stunned robots tilt and flash orange.
           for (const robot of lab.robots) {
@@ -1776,7 +1806,9 @@ export function lobbyDefinition(games, onPlay) {
             robot.visorMaterial.color.setHex(dark ? 0x1b2530 : stunned ? 0xff7a59 : 0x00e5ff);
           }
           blackout += ((dark ? 1 : 0) - blackout) * Math.min(1, dt * 1.5);
-          for (const { light, base } of litBase) light.intensity = base * (1 - 0.95 * blackout);
+          // Past half fear the lights stutter; the stutter grows with fear.
+          const stutter = fear > 0.5 && Math.random() < (fear - 0.5) * dt * 3 ? 0.3 : 1;
+          for (const { light, base } of litBase) light.intensity = base * (1 - 0.95 * blackout) * stutter;
           if (!reactorDown && !powerOut) {
             robotAI.update(dt, elapsed);
             reactorDrain += dt;
@@ -1875,6 +1907,8 @@ export function lobbyDefinition(games, onPlay) {
           chat.dispose();
           labEffects.dispose();
           debris.dispose();
+          saveFear(fear);
+          scene.remove(monster.group);
         },
       };
     },
