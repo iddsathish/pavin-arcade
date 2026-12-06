@@ -94,19 +94,6 @@ export function createMonster(THREE, scene) {
   };
 }
 
-// Dark stains on the floor give the friendly station a used, bloody look. They sit at y=0.01 above the floor.
-export function addFloorStains(THREE, scene, spots) {
-  const material = new THREE.MeshBasicMaterial({ color: 0x2a0a0a, transparent: true, opacity: 0.85 });
-  const geometry = new THREE.CircleGeometry(0.7, 14);
-  for (const [x, z, scale] of spots) {
-    const stain = new THREE.Mesh(geometry, material);
-    stain.rotation.x = -Math.PI / 2;
-    stain.position.set(x, 0.01, z);
-    stain.scale.setScalar(scale);
-    scene.add(stain);
-  }
-}
-
 export function fearTick(fear, dt) {
   return Math.min(1, fear + dt * FEAR_PER_SECOND);
 }

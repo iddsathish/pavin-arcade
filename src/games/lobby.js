@@ -2,7 +2,7 @@
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { createDebris } from "./lab-debris.js";
-import { OUTAGE_FEAR, addFloorStains, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
+import { OUTAGE_FEAR, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
@@ -12,8 +12,10 @@ import {
   addForgedUnits,
   buyItem,
   currencyLabel,
+  earnCoins,
   forgeCurrency,
   loadWallet,
+  saveWallet,
 } from "./wallet.js";
 
 const ROOM = 30;
@@ -1245,12 +1247,6 @@ export function lobbyDefinition(games, onPlay) {
       let fearSaveTimer = 0;
       const monster = createMonster(THREE, scene);
       const playStep = createStepSound();
-      addFloorStains(THREE, scene, [
-        [-9, 12, 1.1],
-        [11, -6, 1.4],
-        [-18, -14, 0.9],
-        [4, 18, 1.2],
-      ]);
       // Secret room: teleport pads in the lab lead to a hidden chamber past the east wall. A pad inside returns the player.
       const SECRET = { x: ROOM + 12, z: 0 };
       const secretGroup = new THREE.Group();
@@ -1282,6 +1278,67 @@ export function lobbyDefinition(games, onPlay) {
       }
       scene.add(secretGroup);
       let secretCooldown = 0;
+
+      // Secret arcade: a broken robot in the hidden room hands out coins. Feeding it a coin powers the secret arcade cabinet,
+      // which is plugged into a special machine that shows an Easter egg.
+      const SECRET_ROBOT = { x: SECRET.x - 3.5, z: SECRET.z - 3.5 };
+      const SECRET_ARCADE = { x: SECRET.x + 3.5, z: SECRET.z - 3.5 };
+      const SECRET_SPECIAL = { x: SECRET.x + 3.5, z: SECRET.z + 3.5 };
+      const EGG_KEY = "pavin-lab-eggs";
+      const EASTER_EGGS = [
+        "The arcade prints a ticket: PLAYER ONE. WELCOME BACK.",
+        "A pixel robot waves from the screen and blinks twice.",
+        "A high score table appears. The top name is SPARE.",
+        "The special machine plays a tune from an old racing game.",
+        "The lights flicker in a rainbow, then settle.",
+      ];
+      const rustMaterial = new THREE.MeshStandardMaterial({ color: 0x4a2a1a, roughness: 0.9, metalness: 0.3 });
+      const brokenRobot = new THREE.Group();
+      const robotBody = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.7), rustMaterial);
+      robotBody.position.y = 0.55;
+      robotBody.rotation.z = 0.25;
+      const robotHead = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 10), rustMaterial);
+      robotHead.position.set(0.3, 1.45, 0);
+      const robotVisor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.05), new THREE.MeshBasicMaterial({ color: 0x331111 }));
+      robotVisor.position.set(0.3, 1.45, 0.38);
+      brokenRobot.add(robotBody, robotHead, robotVisor);
+      brokenRobot.position.set(SECRET_ROBOT.x, 0, SECRET_ROBOT.z);
+      secretGroup.add(brokenRobot);
+
+      const makeCabinet = (x, z, screenColor) => {
+        const cabinet = new THREE.Group();
+        const shell = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 1), new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.6 }));
+        shell.position.y = 1.1;
+        const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.7), new THREE.MeshBasicMaterial({ color: screenColor }));
+        screen.position.set(0, 1.5, 0.51);
+        cabinet.add(shell, screen);
+        cabinet.position.set(x, 0, z);
+        secretGroup.add(cabinet);
+        return screen;
+      };
+      const arcadeScreen = makeCabinet(SECRET_ARCADE.x, SECRET_ARCADE.z, 0x050505);
+      const specialScreen = makeCabinet(SECRET_SPECIAL.x, SECRET_SPECIAL.z, 0x0a1a2a);
+
+      let secretCoinAt = -Infinity;
+      let eggFlash = 0;
+      const feedSecretRobot = () => {
+        const wallet = loadWallet();
+        if (wallet.coins > 0) {
+          wallet.coins -= 1;
+          saveWallet(wallet, globalThis.localStorage);
+          const eggs = Number(globalThis.localStorage?.getItem(EGG_KEY)) || 0;
+          globalThis.localStorage?.setItem(EGG_KEY, String(eggs + 1));
+          arcadeScreen.material.color.set(0x00e5ff);
+          eggFlash = 6;
+          notify(`The robot feeds the coin into the secret arcade. The special machine lights up. ${EASTER_EGGS[eggs % EASTER_EGGS.length]}`, 8);
+        } else if (clock - secretCoinAt > 45) {
+          secretCoinAt = clock;
+          earnCoins(wallet, 1, globalThis.localStorage);
+          notify("The robot's speaker crackles and drops a coin in your hand. Give it back to feed the arcade.", 6);
+        } else {
+          notify("The robot is rebooting. Give it a moment.", 3);
+        }
+      };
 
       // Scares: the fear meter builds slowly. Once it passes a small threshold, the station flashes red, glitches, then returns to normal.
       const scareTint = document.createElement("div");
@@ -1787,6 +1844,7 @@ export function lobbyDefinition(games, onPlay) {
           const nearRobot = lab.robots.find(
             (robot) => Math.hypot(player.x - robot.group.position.x, player.z - robot.group.position.z) < TALK_RANGE
           ) ?? null;
+          const nearSecretRobot = Math.hypot(player.x - SECRET_ROBOT.x, player.z - SECRET_ROBOT.z) < TALK_RANGE;
           const nearTerminal = Math.hypot(player.x - TERMINAL.x, player.z - TERMINAL.z) < TALK_RANGE;
           const nearBottle = lab.bottles.find(
             (bottle) => bottle.state === "home" && Math.hypot(player.x - bottle.x, player.z - bottle.z) < BOTTLE_RANGE
@@ -1818,7 +1876,8 @@ export function lobbyDefinition(games, onPlay) {
             if (item.state === "gone" && clock >= item.respawnAt) placeItem(item, "home", item.home.x, item.home.y, item.home.z);
           }
           if (justPressed("KeyE") && !uiWasOpen && !fuelRun) {
-            if (nearRobot) talkTo(nearRobot);
+            if (nearSecretRobot) feedSecretRobot();
+            else if (nearRobot) talkTo(nearRobot);
             else if (nearTerminal) computer.open();
             else if (nearBottle) addToBeaker(nearBottle.chem);
             else if (nearGenerator) useGenerator(nearGenerator);
@@ -1836,6 +1895,11 @@ export function lobbyDefinition(games, onPlay) {
           if (justPressed("KeyQ") && nearBench && !computer.isOpen()) emptyBeaker();
           labEffects.update(dt);
           debris.update(dt);
+          if (eggFlash > 0) {
+            eggFlash -= dt;
+            specialScreen.material.color.setHSL((clock * 0.8) % 1, 1, 0.5);
+            if (eggFlash <= 0) specialScreen.material.color.set(0x0a1a2a);
+          }
           fuelRoom.update(dt);
           if (powerOut) {
             outageLeft -= dt;
@@ -1925,6 +1989,8 @@ export function lobbyDefinition(games, onPlay) {
             hudText = notice && clock < notice.until
               ? notice.text
               : `Carrying the ${held.name} · G drop · T throw${held.kind === "laptop" ? " · 1 throw · 2 diagnostics" : ""}`;
+          } else if (nearSecretRobot) {
+            hudText = notice && clock < notice.until ? notice.text : "Press E to talk to the broken robot";
           } else if (nearRobot) {
             hudText = lastRobotLine?.robot === nearRobot
               ? `${lastRobotLine.text}  (E for more)`
