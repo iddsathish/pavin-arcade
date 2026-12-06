@@ -2,7 +2,7 @@
 import { blockedBy, buildNavGrid } from "./lab-nav.js";
 import { CHEMICALS, REACTIONS, averageColor, bottleLabel, createLabEffects, findReaction } from "./lab-chemistry.js";
 import { createDebris } from "./lab-debris.js";
-import { OUTAGE_FEAR, addElectricalPanel, addVentGrilles, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
+import { OUTAGE_FEAR, addElectricalPanel, addVentGrilles, createCrawler, createMonster, createStepSound, fearTick, loadFear, saveFear } from "./lab-horror.js";
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
@@ -1257,6 +1257,7 @@ export function lobbyDefinition(games, onPlay) {
         [0, 3.2, -29.6],
         [12, 3.2, -29.6],
       ]);
+      const crawler = createCrawler(THREE, scene, -20, -4, 3.2, -29.2);
       let glimpseTimer = 20;
       let restoreFlicker = 0;
       // Secret room: teleport pads in the lab lead to a hidden chamber past the east wall. A pad inside returns the player.
@@ -2028,6 +2029,7 @@ export function lobbyDefinition(games, onPlay) {
           }
           panel.update(powerOut);
           vents.update(dt, !powerOut);
+          crawler.update(dt, powerOut);
           if (powerOut && Math.random() < dt * 1.5) {
             labEffects.spawn(new THREE.Vector3(-29.6, 2.2, 8), "fizz");
           }
@@ -2172,6 +2174,7 @@ export function lobbyDefinition(games, onPlay) {
           scene.remove(monster.group);
           scene.remove(panel.group);
           scene.remove(vents.group);
+          crawler.dispose();
           scene.remove(secretGroup);
           scareTint.remove();
           titleCard.remove();

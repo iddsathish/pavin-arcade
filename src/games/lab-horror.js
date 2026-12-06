@@ -202,6 +202,59 @@ export function addVentGrilles(THREE, scene, spots) {
   };
 }
 
+// A jointed crawler that skitters along the vent wall. It only shows itself while the power is out.
+export function createCrawler(THREE, scene, fromX, toX, y, z) {
+  const material = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.9, metalness: 0.1 });
+  const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff2a2a, emissiveIntensity: 2 });
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 10), material);
+  body.scale.set(1, 0.7, 1.3);
+  group.add(body);
+  for (const sx of [-0.12, 0.12]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMaterial);
+    eye.position.set(sx, 0.12, 0.42);
+    group.add(eye);
+  }
+  const legs = [];
+  for (let i = 0; i < 8; i += 1) {
+    const side = i < 4 ? -1 : 1;
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0, (i % 4) * 0.2 - 0.3);
+    pivot.rotation.y = side * (0.6 + (i % 4) * 0.2);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.9, 5), material);
+    leg.position.x = side * 0.45;
+    leg.rotation.z = side * 0.9;
+    pivot.add(leg);
+    group.add(pivot);
+    legs.push(pivot);
+  }
+  group.position.set(fromX, y, z);
+  group.visible = false;
+  scene.add(group);
+  let direction = 1;
+  let phase = 0;
+  return {
+    group,
+    update(dt, powerOut) {
+      group.visible = powerOut;
+      if (!powerOut) return;
+      const speed = 2.4;
+      group.position.x += direction * speed * dt;
+      if (group.position.x > toX) direction = -1;
+      if (group.position.x < fromX) direction = 1;
+      group.rotation.y = direction > 0 ? 0 : Math.PI;
+      phase += dt * 14;
+      legs.forEach((leg, i) => {
+        leg.rotation.y = (i < 4 ? -1 : 1) * (0.6 + (i % 4) * 0.2) + Math.sin(phase + i) * 0.25;
+      });
+      group.position.y = y + Math.abs(Math.sin(phase)) * 0.05;
+    },
+    dispose() {
+      scene.remove(group);
+    },
+  };
+}
+
 export function fearTick(fear, dt) {
   return Math.min(1, fear + dt * FEAR_PER_SECOND);
 }
