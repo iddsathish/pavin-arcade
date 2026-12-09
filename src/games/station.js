@@ -8,15 +8,45 @@ import { loadWallet } from "./wallet.js";
 import { spaceFlightDefinition } from "./space-flight.js";
 import { mainShipDefinition } from "./main-ship.js";
 
-const HALF = 30;
+const HALF = 60; // Doubled to accommodate more interconnected rooms
 const ROOM_EDGE = 8;
 // Each room's door sits at the middle of its wall span, which keeps the straight north-south hallway clear.
 const DOOR_AT = (HALF + ROOM_EDGE) / 2;
 const DOOR_HALF = 3;
+
+// Player health and kill tracking
+const MAX_HEALTH = 100;
+const ENEMY_DAMAGE = 15;
 const BOSS_PADS = [
   { boss: BOSSES[0], x: 12, z: 13.5 },
   { boss: BOSSES[1], x: 22.5, z: 13.5 },
   { boss: BOSSES[2], x: 17, z: 24 },
+];
+// Volcano chamber - new interconnected room
+const VOLCANO_CHAMBER = {
+  centerX: 50,
+  centerZ: 50,
+  radius: 25,
+  roomX: 55,
+  roomZ: 55,
+};
+
+// Lab/reactor rooms connected via hallways
+const LAB_ROOMS = [
+  { name: "Chemistry Lab", x: -50, z: 50, w: 24, h: 20, doorDir: "east" },
+  { name: "Physics Lab", x: -50, z: -50, w: 24, h: 20, doorDir: "east" },
+  { name: "Reactor Room", x: 50, z: -50, w: 24, h: 20, doorDir: "west" },
+  { name: "Anomaly Zone", x: 50, z: 50, w: 24, h: 20, doorDir: "west" },
+];
+
+// Hallways connecting all major areas
+const HALLWAYS = [
+  { from: { x: -24, z: 0 }, to: { x: 24, z: 0 }, width: 6, name: "East-West Main Hallway" },
+  { from: { x: 0, z: -24 }, to: { x: 0, z: 24 }, width: 6, name: "North-South Main Hallway" },
+  { from: { x: -50, z: 50 }, to: { x: -24, z: 50 }, width: 5, name: "Chemistry Access" },
+  { from: { x: -50, z: -50 }, to: { x: -24, z: -50 }, width: 5, name: "Physics Access" },
+  { from: { x: 50, z: -50 }, to: { x: 24, z: -50 }, width: 5, name: "Reactor Access" },
+  { from: { x: 55, z: 50 }, to: { x: 24, z: 50 }, width: 5, name: "Volcano Access" },
 ];
 // Where the player reappears after leaving a boss arena, just in front of the pad area.
 const BOSS_RETURN = { x: 17, z: 20 };
@@ -131,6 +161,85 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       partition("z", -ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
       partition("z", ROOM_EDGE, -HALF, -ROOM_EDGE, -DOOR_AT);
       partition("z", ROOM_EDGE, ROOM_EDGE, HALF, DOOR_AT);
+
+      // Add new lab rooms connected via hallways (no teleports - all walking)
+      for (const room of LAB_ROOMS) {
+        // Create room walls (outer perimeter)
+        const halfW = room.w / 2;
+        const halfH = room.h / 2;
+        // North wall
+        addWall(room.w, 1, room.x, room.z - halfH);
+        // South wall
+        addWall(room.w, 1, room.x, room.z + halfH);
+        // West wall
+        addWall(1, room.h, room.x - halfW, room.z);
+        // East wall with door gap
+        const doorZ = room.z;
+        const doorGap = 3;
+        const wallSegment1 = halfH - doorGap;
+        const wallSegment2 = halfH - doorGap;
+        addWall(1, wallSegment1, room.x + halfW, room.z - wallSegment1 / 2 - doorGap);
+        addWall(1, wallSegment2, room.x + halfW, room.z + wallSegment2 / 2 + doorGap);
+        
+        // Add room to solids
+        solids.push({ minX: room.x - halfW, maxX: room.x + halfW, minZ: room.z - halfH, maxZ: room.z + halfH });
+      }
+
+      // Create hallways connecting all rooms (walkable, no teleporting)
+      for (const hallway of HALLWAYS) {
+        const dx = hallway.to.x - hallway.from.x;
+        const dz = hallway.to.z - hallway.from.z;
+        const len = Math.hypot(dx, dz);
+        const midX = (hallway.from.x + hallway.to.x) / 2;
+        const midZ = (hallway.from.z + hallway.to.z) / 2;
+        
+        if (Math.abs(dx) > Math.abs(dz)) {
+          // Horizontal hallway
+          addWall(len, 1, midX, midZ - hallway.width / 2);
+          addWall(len, 1, midX, midZ + hallway.width / 2);
+        } else {
+          // Vertical hallway
+          addWall(1, len, midX - hallway.width / 2, midZ);
+          addWall(1, len, midX + hallway.width / 2, midZ);
+        }
+      }
+
+      // Add volcano chamber as interconnected room with lava
+      const volcanoMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x8B0000,
+        emissive: 0xFF4500,
+        emissiveIntensity: 0.8,
+        roughness: 0.4
+      });
+      
+      // Volcano outer walls
+      const volRadius = VOLCANO_CHAMBER.radius;
+      const volX = VOLCANO_CHAMBER.centerX;
+      const volZ = VOLCANO_CHAMBER.centerZ;
+      addWall(volRadius * 2, 1, volX, volZ - volRadius); // North wall
+      addWall(volRadius * 2, 1, volX, volZ + volRadius); // South wall
+      addWall(1, volRadius * 2, volX - volRadius, volZ); // West wall
+      addWall(1, volRadius * 2, volX + volRadius, volZ); // East wall
+      
+      // Volcano chamber floor - animated lava
+      const lavaGeometry = new THREE.CylinderGeometry(volRadius - 2, volRadius - 2, 0.5, 64);
+      const lava = new THREE.Mesh(lavaGeometry, volcanoMaterial);
+      lava.position.set(volX, 0.25, volZ);
+      lava.castShadow = true;
+      lava.receiveShadow = true;
+      scene.add(lava);
+      
+      // Volcano core - large hot structure
+      const volumeCore = new THREE.Mesh(new THREE.CylinderGeometry(8, 10, 12, 32), volcanoMaterial);
+      volumeCore.position.set(volX, 6, volZ);
+      volumeCore.castShadow = true;
+      scene.add(volumeCore);
+      
+      // Add dramatic volcano lighting
+      scene.add(new THREE.PointLight(0xFF4500, 50, 60, 2).translateX(volX).translateY(8).translateZ(volZ));
+      scene.add(new THREE.PointLight(0xFF6347, 40, 50, 2).translateX(volX - 10).translateY(10).translateZ(volZ + 10));
+      
+      solids.push({ minX: volX - volRadius, maxX: volX + volRadius, minZ: volZ - volRadius, maxZ: volZ + volRadius });
 
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
       ceiling.rotation.x = Math.PI / 2;
@@ -332,7 +441,7 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       let messageText = "";
       let messageTime = 0;
       let exited = false;
-      const player = { x: 0, z: HALF - 4.5, yaw: 0 };
+      const player = { x: 0, z: HALF - 4.5, yaw: 0, health: MAX_HEALTH, kills: 0, isDamaged: false, damageTime: 0 };
       let prevKeys = new Set();
       let dragging = false;
 
@@ -348,8 +457,30 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       function exit() {
         if (exited) return;
         exited = true;
-        // Defer the hand-off so the station is not torn down mid-frame.
-        setTimeout(onExit, 0);
+        // Smooth undocking animation: fade to black, then return to lab
+        fade.style.transition = "opacity 1.5s ease-in-out";
+        fade.style.opacity = "1";
+        // Wait for fade animation to complete, then exit to lab
+        setTimeout(onExit, 1500);
+      }
+
+      function takeDamage(amount) {
+        player.health = Math.max(0, player.health - amount);
+        player.isDamaged = true;
+        player.damageTime = 0.3;
+        if (player.health <= 0) {
+          showMessage("⚠ CRITICAL DAMAGE - Returning to arcade");
+          setTimeout(() => onExit(), 2000);
+        }
+      }
+
+      function addKill() {
+        player.kills += 1;
+        showMessage(`🎯 ENEMY DEFEATED! Kills: ${player.kills}`);
+      }
+
+      function recoverHealth(amount) {
+        player.health = Math.min(MAX_HEALTH, player.health + amount);
       }
 
       let flying = false;
@@ -442,6 +573,17 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         if (active) {
           updateMini(dt, pressed);
         } else {
+          // Check if player is in volcano damage zone (gets progressively more dangerous)
+          const distToVolcano = Math.hypot(player.x - VOLCANO_CHAMBER.centerX, player.z - VOLCANO_CHAMBER.centerZ);
+          if (distToVolcano < VOLCANO_CHAMBER.radius - 5) {
+            // Inside volcano - take heat damage
+            const damageIntensity = Math.max(0, (1 - (distToVolcano / (VOLCANO_CHAMBER.radius - 5))) * 0.5);
+            if (Math.random() < damageIntensity * 0.3 * dt) {
+              takeDamage(ENEMY_DAMAGE * damageIntensity);
+              showMessage(`🔥 HEAT DAMAGE! Health: ${player.health}`);
+            }
+          }
+
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
           const forwardInput = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
@@ -505,7 +647,7 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
           messageTime = Math.max(0, messageTime - dt);
           if (messageTime > 0) hud.textContent = messageText;
           else if (best) hud.textContent = best.label;
-          else hud.textContent = `Pavin Station · Coins ${wallet.coins} · WASD move · arrows or drag to look · E to interact`;
+          else hud.textContent = `Pavin Station · Health ${player.health}/${MAX_HEALTH} · Kills ${player.kills} · Coins ${wallet.coins} · WASD move · arrows or drag to look · E to interact`;
         }
 
         const fwdX = -Math.sin(player.yaw);

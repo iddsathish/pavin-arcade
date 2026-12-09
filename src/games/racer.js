@@ -452,16 +452,19 @@ export const racer = {
       tallBuildingCount += 1;
     }
 
-    // Realistic lakes: deep blue water bodies with shore details
+    // Realistic lakes: deep blue water bodies with shore details and high-quality reflections
     const waterMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x1a4d7a, 
       emissive: 0x0d2640,
-      metalness: 0.3, 
-      roughness: 0.15 
+      metalness: 0.6, // Higher metalness for mirror-like reflections
+      roughness: 0.08, // Lower roughness for smooth reflective surface
+      envMapIntensity: 1.2,
+      side: THREE.DoubleSide
     });
     const shoreMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x8b7355, 
-      roughness: 0.9 
+      roughness: 0.9,
+      metalness: 0.0
     });
     for (let lakeCount = 0; lakeCount < LAKE_COUNT; lakeCount++) {
       let lakeX, lakeZ, lakeRadius;
@@ -476,22 +479,26 @@ export const racer = {
       }
       if (!lakeValid) continue;
       
-      // Water surface
+      // Water surface with higher polygon count for better reflections
       const waterSurface = new THREE.Mesh(
-        new THREE.CircleGeometry(lakeRadius, 32),
+        new THREE.CircleGeometry(lakeRadius, 128, 32), // Increased segments for smoother reflections
         waterMaterial
       );
       waterSurface.rotation.x = -Math.PI / 2;
       waterSurface.position.set(lakeX, 0.1, lakeZ);
+      waterSurface.castShadow = true;
+      waterSurface.receiveShadow = true;
       scene.add(waterSurface);
       
-      // Shore ring
+      // Shore ring with improved geometry
       const shoreRing = new THREE.Mesh(
-        new THREE.TorusGeometry(lakeRadius + 2, 1.2, 8, 32),
+        new THREE.TorusGeometry(lakeRadius + 2, 1.2, 16, 64), // Higher quality shore
         shoreMaterial
       );
       shoreRing.rotation.x = -Math.PI / 2;
       shoreRing.position.set(lakeX, 0.08, lakeZ);
+      shoreRing.castShadow = true;
+      shoreRing.receiveShadow = true;
       scene.add(shoreRing);
       
       // Add lake as obstacle
