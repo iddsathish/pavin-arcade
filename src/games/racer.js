@@ -11,13 +11,14 @@ const SAMPLES = 800;
 const TREE_COUNT = 460;
 const ROCK_COUNT = 140;
 const HOUSE_COUNT = 14;
-const SHOP_COUNT = 6;
-const LOT_COUNT = 3;
+const SHOP_COUNT = 12;
+const LOT_COUNT = 5;
+const TALL_BUILDING_COUNT = 8;
 const LOT_WIDTH = 24;
 const LOT_DEPTH = 16;
 const PARKED_ROADSIDE = 16;
-const AI_RACER_COUNT = 6;
-const TRAFFIC_COUNT = 4;
+const AI_RACER_COUNT = 8;
+const TRAFFIC_COUNT = 6;
 const CAR_RADIUS = 1.9;
 const EDGE = WORLD / 2 - 8;
 const AI_COLORS = [0x2a7fff, 0xffffff, 0x2ad16b, 0xf5a623, 0x8e44ad, 0x222222];
@@ -342,6 +343,90 @@ export const racer = {
       scene.add(shop);
       obstacles.push({ x, z, rot: shop.rotation.y, hw: 4, hd: 3 });
       shopCount += 1;
+    }
+
+    // Tall buildings: massive skyscrapers and office towers with windows and variety.
+    const tallBuildingColors = [0xc0c0c0, 0xb8b8b8, 0xd0d0d0, 0xa8a8a8, 0xd8d8d8];
+    const windowMaterial = (emissiveColor) => new THREE.MeshStandardMaterial({ 
+      color: 0x1a2b3c, 
+      emissive: emissiveColor, 
+      emissiveIntensity: 0.7, 
+      roughness: 0.3, 
+      metalness: 0.4 
+    });
+    const steelMaterial = new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.5, metalness: 0.8 });
+    
+    function buildTallBuilding(height, width, depth, windowColor) {
+      const building = new THREE.Group();
+      
+      // Main walls with window pattern
+      const bodyMaterial = new THREE.MeshStandardMaterial({ color: tallBuildingColors[Math.floor(Math.random() * tallBuildingColors.length)], roughness: 0.6, metalness: 0.3 });
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), bodyMaterial);
+      walls.position.y = height / 2;
+      building.add(walls);
+      
+      // Windows grid
+      const windowGeo = new THREE.BoxGeometry(1.2, 1.2, 0.3);
+      const winMat = windowMaterial(windowColor);
+      const rows = Math.floor(height / 2.5);
+      const cols = Math.floor(width / 2.2);
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          if (Math.random() > 0.15) {
+            const window = new THREE.Mesh(windowGeo, winMat);
+            window.position.set(
+              -width/2 + 1.6 + col * 2.2,
+              1.6 + row * 2.5,
+              depth / 2 + 0.2
+            );
+            building.add(window);
+          }
+        }
+      }
+      
+      // Top antenna/spire
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, Math.min(height * 0.4, 12), 8), steelMaterial);
+      antenna.position.y = height + Math.min(height * 0.2, 6);
+      building.add(antenna);
+      
+      // Corner accents
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const accent = new THREE.Mesh(new THREE.BoxGeometry(0.6, height * 1.1, 0.6), steelMaterial);
+          accent.position.set(sx * (width/2 - 0.3), height/2, sz * (depth/2 - 0.3));
+          building.add(accent);
+        }
+      }
+      
+      building.traverse((object) => {
+        if (object.isMesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      return building;
+    }
+    
+    let tallBuildingCount = 0;
+    attempts = 0;
+    const windowColors = [0x0066ff, 0x00ff66, 0xff6600, 0xffff00, 0xff00ff];
+    while (tallBuildingCount < TALL_BUILDING_COUNT && attempts < TALL_BUILDING_COUNT * 50) {
+      attempts += 1;
+      const x = (rand() - 0.5) * (EDGE * 1.4);
+      const z = (rand() - 0.5) * (EDGE * 1.4);
+      const height = 18 + rand() * 20;
+      const width = 12 + rand() * 10;
+      const depth = 10 + rand() * 8;
+      const margin = Math.max(width, depth) / 2 + 3;
+      
+      if (!isFree(x, z, margin)) continue;
+      
+      const building = buildTallBuilding(height, width, depth, windowColors[tallBuildingCount % windowColors.length]);
+      building.position.set(x, 0, z);
+      building.rotation.y = rand() * Math.PI * 2;
+      scene.add(building);
+      obstacles.push({ x, z, rot: building.rotation.y, hw: width/2 + 1, hd: depth/2 + 1 });
+      tallBuildingCount += 1;
     }
 
     // Car: an extruded side profile with a rounded nose, a glass cabin, lights, and four rimmed wheels.
