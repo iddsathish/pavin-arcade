@@ -97,8 +97,12 @@ export const racer = {
     kit.addGround(WORLD, 0x3f8a36);
     camera.far = 700;
     camera.updateProjectionMatrix();
+    
+    // Set up bright sky and fog for racing visibility
+    scene.background = new THREE.Color(0x87ceeb); // Sky blue
     scene.fog.near = 120;
     scene.fog.far = 460;
+    scene.fog.color.set(0x87ceeb); // Match fog to sky
 
     const points = [];
     for (let i = 0; i < 28; i++) {
