@@ -1,14 +1,28 @@
 // Simon Says - Memory pattern game
 
 export const simon = {
-  name: "Simon",
+  id: "simon",
+  title: "Simon",
   category: "Puzzle",
-  tags: ["puzzle", "memory"],
-  play(scene, kit) {
+  tag: "Watch the pattern and repeat it correctly. Each level adds one more color to remember!",
+  
+  create(kit) {
+    const { THREE, scene, camera, renderer } = kit;
+    
     const canvas = document.createElement("canvas");
     canvas.width = 600;
     canvas.height = 600;
     const ctx = canvas.getContext("2d");
+    
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12, 1, 1),
+      new THREE.MeshBasicMaterial({ map: texture })
+    );
+    plane.position.z = 5;
+    scene.add(plane);
     
     const colors = [
       { name: "Red", hex: "#ff0000", emissive: 0xff0000 },
@@ -17,12 +31,11 @@ export const simon = {
       { name: "Blue", hex: "#0000ff", emissive: 0x0000ff },
     ];
     
-    const sequenceLength = 300; // Max sequence length
     let sequence = [];
     let playerSequence = [];
     let currentIndex = 0;
     let gameActive = false;
-    let speed = 600; // ms per flash
+    let speed = 600;
     let level = 0;
     
     function drawPad(index, brightness = 1) {
@@ -35,7 +48,6 @@ export const simon = {
       ctx.fillRect(x, y, 300, 300);
       ctx.globalAlpha = 1;
       
-      // Border
       ctx.strokeStyle = "#fff";
       ctx.lineWidth = 3;
       ctx.strokeRect(x, y, 300, 300);
@@ -45,14 +57,12 @@ export const simon = {
       ctx.fillStyle = "#1a1a2e";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       
-      // Draw pads
       for (let i = 0; i < 4; i++) {
         const isInSequence = playerSequence.includes(i) && currentIndex <= playerSequence.length;
         const brightness = isInSequence ? 0.8 : 0.5;
         drawPad(i, brightness);
       }
       
-      // Draw text
       ctx.fillStyle = "#00ff00";
       ctx.font = "bold 24px Arial";
       ctx.textAlign = "center";
@@ -92,35 +102,37 @@ export const simon = {
         playerSequence = [];
         currentIndex = 0;
         drawUI();
+        texture.needsUpdate = true;
       }, delay);
     }
     
     function flashPad(index) {
-      // Briefly brighten the pad
-      const color = colors[index];
-      ctx.fillStyle = color.hex;
+      ctx.fillStyle = colors[index].hex;
       ctx.globalAlpha = 1;
       ctx.fillRect((index % 2) * 300, Math.floor(index / 2) * 300, 300, 300);
       ctx.globalAlpha = 0.5;
+      texture.needsUpdate = true;
       
-      // Play sound (simulated with visual feedback)
-      setTimeout(() => drawUI(), speed);
+      setTimeout(() => {
+        drawUI();
+        texture.needsUpdate = true;
+      }, speed);
     }
     
     function nextLevel() {
       level++;
-      if (sequence.length < sequenceLength) {
+      if (sequence.length < 300) {
         sequence.push(Math.floor(Math.random() * 4));
       }
       playSequence();
     }
     
-    canvas.addEventListener("click", (e) => {
+    function handleClick(event) {
       if (!gameActive && sequence.length > 0) return;
       
-      const rect = canvas.getBoundingClientRect();
-      const x = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+      const rect = renderer.domElement.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+      const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
       
       let padIndex = -1;
       if (x < 300 && y < 300) padIndex = 0;
@@ -131,17 +143,16 @@ export const simon = {
       if (padIndex === -1) return;
       
       if (sequence.length === 0) {
-        // Start new game
         nextLevel();
       } else if (gameActive) {
         flashPad(padIndex);
         playerSequence.push(padIndex);
         currentIndex++;
         
-        // Check if correct
         if (playerSequence[playerSequence.length - 1] !== sequence[playerSequence.length - 1]) {
           gameActive = false;
           drawUI();
+          texture.needsUpdate = true;
           setTimeout(() => {
             if (confirm(`Game Over! You reached Level ${level}. Play again?`)) {
               sequence = [];
@@ -150,22 +161,27 @@ export const simon = {
               nextLevel();
             } else {
               drawUI();
+              texture.needsUpdate = true;
             }
           }, 1000);
         } else if (playerSequence.length === sequence.length) {
           gameActive = false;
           drawUI();
+          texture.needsUpdate = true;
           setTimeout(() => nextLevel(), 1000);
         }
       }
-    });
-    
-    function update() {
-      drawUI();
-      requestAnimationFrame(update);
     }
     
-    update();
-    return canvas;
+    renderer.domElement.addEventListener("click", handleClick);
+    
+    return {
+      update() {
+        texture.needsUpdate = true;
+      },
+      end() {
+        renderer.domElement.removeEventListener("click", handleClick);
+      }
+    };
   }
 };

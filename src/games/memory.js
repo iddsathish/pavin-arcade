@@ -1,14 +1,31 @@
 // Memory/Matching game - flip cards to find matching pairs
 
 export const memory = {
-  name: "Memory",
+  id: "memory",
+  title: "Memory",
   category: "Puzzle",
-  tags: ["puzzle", "brain-teaser"],
-  play(scene, kit) {
+  tag: "Match pairs of symbols. Click cards to flip them and find the matching pairs before running out of moves.",
+  
+  create(kit) {
+    const { THREE, scene, camera, renderer } = kit;
+    
+    // Create canvas for the game
     const canvas = document.createElement("canvas");
     canvas.width = 800;
     canvas.height = 600;
     const ctx = canvas.getContext("2d");
+    
+    // Create texture from canvas
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    
+    // Create plane to display the game
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 12, 1, 1),
+      new THREE.MeshBasicMaterial({ map: texture })
+    );
+    plane.position.z = 5;
+    scene.add(plane);
     
     // Game state
     const cardGrid = 4; // 4x4 grid = 16 cards
@@ -116,31 +133,13 @@ export const memory = {
       }
     }
     
-    function update() {
-      draw();
-      
-      if (matches === 8) {
-        const elapsed = Math.floor((Date.now() - startTime) / 1000);
-        ctx.fillStyle = "rgba(0,0,0,0.7)";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#00ff00";
-        ctx.font = "bold 48px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("YOU WON!", canvas.width / 2, canvas.height / 2 - 40);
-        ctx.font = "24px Arial";
-        ctx.fillStyle = "#00ff00";
-        ctx.fillText(`Time: ${elapsed}s | Attempts: ${attempts}`, canvas.width / 2, canvas.height / 2 + 40);
-      }
-      
-      requestAnimationFrame(update);
-    }
-    
-    canvas.addEventListener("click", (e) => {
+    // Handle mouse clicks on the game
+    function handleClick(event) {
       if (matches === 8 || !canClick) return;
       
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+      const rect = renderer.domElement.getBoundingClientRect();
+      const mx = ((event.clientX - rect.left) / rect.width) * canvas.width;
+      const my = ((event.clientY - rect.top) / rect.height) * canvas.height;
       
       const cardIndex = getCardAtMouse(mx, my);
       if (cardIndex === -1 || revealed[cardIndex] || matched[cardIndex]) return;
@@ -170,9 +169,18 @@ export const memory = {
           }, 1000);
         }
       }
-    });
+    }
     
-    update();
-    return canvas;
+    renderer.domElement.addEventListener("click", handleClick);
+    
+    return {
+      update() {
+        draw();
+        texture.needsUpdate = true;
+      },
+      end() {
+        renderer.domElement.removeEventListener("click", handleClick);
+      }
+    };
   }
 };

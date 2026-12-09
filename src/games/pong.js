@@ -1,14 +1,28 @@
 // Pong - Classic two-player paddle game
 
 export const pong = {
-  name: "Pong",
+  id: "pong",
+  title: "Pong",
   category: "Classic",
-  tags: ["arcade", "classic"],
-  play(scene, kit) {
+  tag: "W/S to move paddle. First to 11 wins! You play left, AI plays right.",
+  
+  create(kit) {
+    const { THREE, scene, camera, renderer, keys } = kit;
+    
     const canvas = document.createElement("canvas");
     canvas.width = 800;
     canvas.height = 400;
     const ctx = canvas.getContext("2d");
+    
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 8, 1, 1),
+      new THREE.MeshBasicMaterial({ map: texture })
+    );
+    plane.position.z = 5;
+    scene.add(plane);
     
     // Game objects
     const ball = { x: canvas.width / 2, y: canvas.height / 2, radius: 6, vx: 4, vy: 4 };
@@ -35,7 +49,7 @@ export const pong = {
     function update() {
       if (gameOver) return;
       
-      // AI for right paddle (follows ball)
+      // AI for right paddle
       const rightCenter = right.y + right.height / 2;
       if (ball.x > canvas.width / 2) {
         if (rightCenter < ball.y) {
@@ -45,7 +59,7 @@ export const pong = {
         }
       }
       
-      // Left paddle controlled by player (W/S keys)
+      // Left paddle controlled by player
       if (keys.has("KeyW")) left.y = Math.max(left.y - PADDLE_SPEED, 0);
       if (keys.has("KeyS")) left.y = Math.min(left.y + PADDLE_SPEED, canvas.height - left.height);
       
@@ -148,17 +162,21 @@ export const pong = {
       }
     }
     
-    function gameLoop() {
-      update();
-      draw();
-      requestAnimationFrame(gameLoop);
+    function handleClick(event) {
+      // No special click handling needed
     }
     
-    const keys = new Set();
-    document.addEventListener("keydown", (e) => keys.add(e.code));
-    document.addEventListener("keyup", (e) => keys.delete(e.code));
+    renderer.domElement.addEventListener("click", handleClick);
     
-    gameLoop();
-    return canvas;
+    return {
+      update() {
+        update();
+        draw();
+        texture.needsUpdate = true;
+      },
+      end() {
+        renderer.domElement.removeEventListener("click", handleClick);
+      }
+    };
   }
 };

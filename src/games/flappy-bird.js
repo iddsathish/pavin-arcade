@@ -1,14 +1,28 @@
 // Flappy Bird - Classic tap-to-fly game
 
 export const flappyBird = {
-  name: "Flappy Bird",
+  id: "flappy-bird",
+  title: "Flappy Bird",
   category: "Action",
-  tags: ["action", "arcade"],
-  play(scene, kit) {
+  tag: "Click to flap! Avoid the pipes and stay in the air as long as possible.",
+  
+  create(kit) {
+    const { THREE, scene, camera, renderer, keys } = kit;
+    
     const canvas = document.createElement("canvas");
     canvas.width = 400;
     canvas.height = 600;
     const ctx = canvas.getContext("2d");
+    
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(8, 12, 1, 1),
+      new THREE.MeshBasicMaterial({ map: texture })
+    );
+    plane.position.z = 5;
+    scene.add(plane);
     
     const bird = { x: 60, y: canvas.height / 2, radius: 12, vy: 0, flapped: false };
     const gravity = 0.4;
@@ -60,7 +74,7 @@ export const flappyBird = {
         if (!pipes[i].scored && pipes[i].x + pipeWidth < bird.x) {
           pipes[i].scored = true;
           score++;
-          speed = Math.min(7, speed + 0.1); // Gradually increase difficulty
+          speed = Math.min(7, speed + 0.1);
         }
         
         // Remove off-screen pipes
@@ -140,25 +154,31 @@ export const flappyBird = {
       }
     }
     
-    function gameLoop() {
-      update();
-      draw();
-      requestAnimationFrame(gameLoop);
-    }
-    
-    canvas.addEventListener("click", () => {
+    function handleClick(event) {
       if (!gameOver) {
         bird.vy = flapPower;
       }
-    });
+    }
     
-    document.addEventListener("keydown", (e) => {
-      if (e.code === "Space" && !gameOver) {
+    function handleKeydown(event) {
+      if (event.code === "Space" && !gameOver) {
         bird.vy = flapPower;
       }
-    });
+    }
     
-    gameLoop();
-    return canvas;
+    renderer.domElement.addEventListener("click", handleClick);
+    document.addEventListener("keydown", handleKeydown);
+    
+    return {
+      update() {
+        update();
+        draw();
+        texture.needsUpdate = true;
+      },
+      end() {
+        renderer.domElement.removeEventListener("click", handleClick);
+        document.removeEventListener("keydown", handleKeydown);
+      }
+    };
   }
 };
