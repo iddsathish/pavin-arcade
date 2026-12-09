@@ -2,6 +2,7 @@
 
 export const pong = {
   name: "Pong",
+  category: "Classic",
   tags: ["arcade", "classic"],
   play(scene, kit) {
     const canvas = document.createElement("canvas");

@@ -2,6 +2,7 @@
 
 export const flappyBird = {
   name: "Flappy Bird",
+  category: "Action",
   tags: ["action", "arcade"],
   play(scene, kit) {
     const canvas = document.createElement("canvas");

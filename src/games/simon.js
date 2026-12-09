@@ -2,6 +2,7 @@
 
 export const simon = {
   name: "Simon",
+  category: "Puzzle",
   tags: ["puzzle", "memory"],
   play(scene, kit) {
     const canvas = document.createElement("canvas");
