@@ -23,6 +23,9 @@ const CAR_RADIUS = 1.9;
 const EDGE = WORLD / 2 - 8;
 const AI_COLORS = [0x2a7fff, 0xffffff, 0x2ad16b, 0xf5a623, 0x8e44ad, 0x222222];
 const PARKED_COLORS = [0xc0392b, 0x95a5a6, 0x34495e, 0xecf0f1, 0x2c3e50, 0xd35400];
+const LAKE_COUNT = 3;
+const BRIDGE_COUNT = 2;
+const OVERPASS_COUNT = 2;
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -146,6 +149,26 @@ export const racer = {
       dash.position.copy(curve.getPointAt(t)).setY(0.08);
       dash.lookAt(dash.position.clone().add(curve.getTangentAt(t)));
       scene.add(dash);
+    }
+
+    // Start/Finish line: prominent grid markers at race start
+    const startTangent = curve.getTangentAt(0);
+    const startSide = new THREE.Vector3(-startTangent.z, 0, startTangent.x).normalize();
+    for (let i = -2; i <= 2; i++) {
+      for (let j = -4; j <= 4; j++) {
+        const tile = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.6, 1.6),
+          new THREE.MeshStandardMaterial({ 
+            color: (i + j) % 2 === 0 ? 0xffffff : 0x000000, 
+            roughness: 0.4 
+          })
+        );
+        const basePos = roadPoints[0].clone();
+        tile.position.copy(basePos).add(startSide.clone().multiplyScalar(i * 1.6)).add(startTangent.clone().multiplyScalar(j * 1.6));
+        tile.position.y = 0.09;
+        tile.rotation.x = -Math.PI / 2;
+        scene.add(tile);
+      }
     }
 
     // Rings mark the lap route.
@@ -429,6 +452,188 @@ export const racer = {
       tallBuildingCount += 1;
     }
 
+    // Realistic lakes: deep blue water bodies with shore details
+    const waterMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x1a4d7a, 
+      emissive: 0x0d2640,
+      metalness: 0.3, 
+      roughness: 0.15 
+    });
+    const shoreMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x8b7355, 
+      roughness: 0.9 
+    });
+    for (let lakeCount = 0; lakeCount < LAKE_COUNT; lakeCount++) {
+      let lakeX, lakeZ, lakeRadius;
+      let lakeValid = false;
+      for (let attempt = 0; attempt < 50 && !lakeValid; attempt++) {
+        lakeX = (rand() - 0.5) * (EDGE * 1.5);
+        lakeZ = (rand() - 0.5) * (EDGE * 1.5);
+        lakeRadius = 24 + rand() * 18;
+        if (isFree(lakeX, lakeZ, lakeRadius + 8)) {
+          lakeValid = true;
+        }
+      }
+      if (!lakeValid) continue;
+      
+      // Water surface
+      const waterSurface = new THREE.Mesh(
+        new THREE.CircleGeometry(lakeRadius, 32),
+        waterMaterial
+      );
+      waterSurface.rotation.x = -Math.PI / 2;
+      waterSurface.position.set(lakeX, 0.1, lakeZ);
+      scene.add(waterSurface);
+      
+      // Shore ring
+      const shoreRing = new THREE.Mesh(
+        new THREE.TorusGeometry(lakeRadius + 2, 1.2, 8, 32),
+        shoreMaterial
+      );
+      shoreRing.rotation.x = -Math.PI / 2;
+      shoreRing.position.set(lakeX, 0.08, lakeZ);
+      scene.add(shoreRing);
+      
+      // Add lake as obstacle
+      obstacles.push({ x: lakeX, z: lakeZ, r: lakeRadius });
+    }
+
+    // Bridges crossing over terrain: steel beam construction with railings
+    const bridgeSteelMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x4a4a4a, 
+      metalness: 0.8, 
+      roughness: 0.3 
+    });
+    const bridgeDeckMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x555555, 
+      roughness: 0.6 
+    });
+    
+    function buildBridge(length, width, height) {
+      const bridge = new THREE.Group();
+      
+      // Main deck
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.6, length),
+        bridgeDeckMaterial
+      );
+      deck.position.y = height;
+      bridge.add(deck);
+      
+      // Support pillars at ends
+      for (const z of [-length / 2 + 2, length / 2 - 2]) {
+        const pillar = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, height - 0.5, 1.4),
+          bridgeSteelMaterial
+        );
+        pillar.position.set(0, (height - 0.5) / 2, z);
+        bridge.add(pillar);
+      }
+      
+      // Railings
+      for (const sx of [-1, 1]) {
+        const railing = new THREE.Mesh(
+          new THREE.BoxGeometry(0.3, 1.2, length),
+          bridgeSteelMaterial
+        );
+        railing.position.set(sx * (width / 2 - 0.2), height + 0.6, 0);
+        bridge.add(railing);
+      }
+      
+      bridge.traverse((object) => {
+        if (object.isMesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      return bridge;
+    }
+    
+    attempts = 0;
+    for (let bridgeCount = 0; bridgeCount < BRIDGE_COUNT && attempts < BRIDGE_COUNT * 40; attempts++) {
+      const x = (rand() - 0.5) * (EDGE * 1.5);
+      const z = (rand() - 0.5) * (EDGE * 1.5);
+      const length = 32 + rand() * 24;
+      const width = ROAD_HALF_WIDTH * 2 + 1;
+      const height = 6 + rand() * 4;
+      
+      if (!isFree(x, z, Math.max(length, width) / 2 + 2)) continue;
+      if (obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < 40)) continue;
+      
+      const bridge = buildBridge(length, width, height);
+      bridge.position.set(x, 0, z);
+      bridge.rotation.y = rand() * Math.PI * 2;
+      scene.add(bridge);
+      bridgeCount += 1;
+    }
+
+    // Overpasses: elevated highway sections creating visual drama and racing challenges
+    const overpassSteelMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x505050, 
+      metalness: 0.7, 
+      roughness: 0.4 
+    });
+    
+    attempts = 0;
+    for (let overpassCount = 0; overpassCount < OVERPASS_COUNT && attempts < OVERPASS_COUNT * 40; attempts++) {
+      const x = (rand() - 0.5) * (EDGE * 1.5);
+      const z = (rand() - 0.5) * (EDGE * 1.5);
+      const length = 48 + rand() * 32;
+      const width = 12 + rand() * 8;
+      const height = 10 + rand() * 6;
+      
+      if (!isFree(x, z, Math.max(length, width) / 2 + 3)) continue;
+      if (obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < 50)) continue;
+      
+      const overpass = new THREE.Group();
+      
+      // Main structure: thick concrete-like beam
+      const beam = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 1.2, length),
+        overpassSteelMaterial
+      );
+      beam.position.y = height;
+      overpass.add(beam);
+      
+      // Massive support columns (4 pillars)
+      const columnPositions = [
+        [-width/3, -length/3],
+        [width/3, -length/3],
+        [-width/3, length/3],
+        [width/3, length/3]
+      ];
+      for (const [cx, cz] of columnPositions) {
+        const column = new THREE.Mesh(
+          new THREE.BoxGeometry(2, height - 0.8, 2),
+          overpassSteelMaterial
+        );
+        column.position.set(cx, (height - 0.8) / 2, cz);
+        overpass.add(column);
+      }
+      
+      // Top railing for safety
+      for (const sz of [-length/2 + 2, length/2 - 2]) {
+        const railSegment = new THREE.Mesh(
+          new THREE.BoxGeometry(width, 0.4, 0.4),
+          overpassSteelMaterial
+        );
+        railSegment.position.set(0, height + 0.8, sz);
+        overpass.add(railSegment);
+      }
+      
+      overpass.traverse((object) => {
+        if (object.isMesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      
+      overpass.position.set(x, 0, z);
+      overpass.rotation.y = rand() * Math.PI * 2;
+      scene.add(overpass);
+      overpassCount += 1;
+    }
+
     // Car: an extruded side profile with a rounded nose, a glass cabin, lights, and four rimmed wheels.
     // Local y=0 is the ground. The nose points along local -Z. Geometry is shared; only the paint differs per car.
     const glass = new THREE.MeshStandardMaterial({ color: 0x0a1020, metalness: 0.9, roughness: 0.05 });
@@ -524,7 +729,6 @@ export const racer = {
     }
 
     // Start on the road at the start line, facing along the loop.
-    const startTangent = curve.getTangentAt(0);
     const state = {
       x: roadPoints[0].x,
       z: roadPoints[0].z,
@@ -537,7 +741,9 @@ export const racer = {
       finished: false,
       lastIndex: 0,
       routeProgress: 0,
-      onRoad: true
+      onRoad: true,
+      damage: 0,
+      lastCrashTime: 0
     };
 
     // Places a car on the loop: `progress` is in road samples, `lateral` is the offset to the left, and `dir` is the driving direction.
@@ -601,7 +807,13 @@ export const racer = {
           if (push) {
             state.x += push.x;
             state.z += push.z;
+            const impactSpeed = Math.abs(state.speed);
             state.speed *= 0.4;
+            // Accumulate damage based on impact speed
+            if (impactSpeed > 10) {
+              state.damage += impactSpeed * 0.08;
+              state.lastCrashTime = elapsed;
+            }
           }
         }
         state.x = THREE.MathUtils.clamp(state.x, -EDGE, EDGE);
@@ -624,6 +836,28 @@ export const racer = {
 
         car.position.set(state.x, 0.08, state.z);
         car.rotation.y = state.heading;
+        
+        // Visual damage effects
+        const damageAlpha = Math.min(1, state.damage / 100);
+        car.traverse((mesh) => {
+          if (mesh.isMesh && mesh.material.color) {
+            // Darken the car based on damage
+            const originalColor = new THREE.Color(mesh.material.userData.originalColor || mesh.material.color);
+            mesh.material.color.copy(originalColor).multiplyScalar(1 - damageAlpha * 0.5);
+            // Increase roughness with damage
+            if (mesh.material.roughness !== undefined) {
+              mesh.material.roughness = Math.min(1, (mesh.material.userData.originalRoughness || mesh.material.roughness) + damageAlpha * 0.3);
+            }
+          }
+        });
+        
+        // Flash effect on recent crashes
+        const flashIntensity = Math.max(0, 1 - (elapsed - state.lastCrashTime) * 2);
+        if (flashIntensity > 0) {
+          scene.fog.color.setHSL(0, 0, Math.max(0.15, 0.4 - flashIntensity * 0.2));
+        } else {
+          scene.fog.color.set(0x666666);
+        }
 
         for (const racer of racers) {
           racer.progress = Math.min(LAPS * SAMPLES, racer.progress + racer.speed * dt);
@@ -656,7 +890,8 @@ export const racer = {
         const status = state.finished ? "FINISHED" : `Lap ${state.lap + 1}/${LAPS}`;
         const best = state.bestLap ? ` · Best ${state.bestLap.toFixed(1)}s` : "";
         const surface = state.onRoad ? "Road" : "Grass";
-        hud.textContent = `Racer 3D · ${status} · Pos ${position}/${AI_RACER_COUNT + 1} · Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${best}`;
+        const damageStatus = state.damage > 0 ? ` · Damage ${Math.round(state.damage)}%` : "";
+        hud.textContent = `Racer 3D · ${status} · Pos ${position}/${AI_RACER_COUNT + 1} · Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${damageStatus}${best}`;
       }
     };
   }
