@@ -1,7 +1,7 @@
-// Arcade entrance wrapper - Shows title screen before entering the main arcade lobby
-// This creates a seamless experience: Title Screen → Auto-enter 3D Arcade
+// Arcade entrance wrapper - Shows 3D title screen before entering the main arcade lobby
+// This creates a seamless experience: 3D Title Screen → Auto-enter 3D Arcade
 
-import { titleScreenDefinition } from "./title-screen.js";
+import { titleScreenDefinition } from "./title-screen-hybrid.js";
 import { lobbyDefinition } from "./lobby.js";
 
 export function arcadeEntranceDefinition(games, onPlay) {
@@ -12,7 +12,7 @@ export function arcadeEntranceDefinition(games, onPlay) {
       
       let titleShown = false;
       
-      // Show title screen immediately
+      // Show 3D title screen immediately
       const startArcade = () => {
         // Create the actual lobby game
         const lobbyGame = lobbyDefinition(games, onPlay);
@@ -20,7 +20,7 @@ export function arcadeEntranceDefinition(games, onPlay) {
         setTimeout(() => onPlay(lobbyGame), 100);
       };
       
-      // Create and show title screen - it will call startArcade when user clicks START
+      // Create and show hybrid title screen
       const titleGame = titleScreenDefinition(startArcade, onPlay);
       return titleGame.create(kit);
     }
