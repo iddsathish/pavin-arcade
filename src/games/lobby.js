@@ -1139,8 +1139,26 @@ export function lobbyDefinition(games, onPlay) {
     create(kit) {
       const { THREE, scene, camera, renderer, keys, hud, addGround } = kit;
       addGround(ROOM * 4, 0x0f1a3a);
-      scene.background = new THREE.Color(0x010207);
-      scene.fog = new THREE.Fog(0x010207, 45, 130);
+      
+      // Enhanced arcade lighting - brighter and more inviting
+      scene.background = new THREE.Color(0x1a1a2e);
+      scene.fog = new THREE.Fog(0x1a1a2e, 50, 150);
+      
+      // Add arcade lights for better visibility and atmosphere
+      const ambientLight = new THREE.AmbientLight(0x6688ff, 1.2);
+      scene.add(ambientLight);
+      
+      const arcadeLight1 = new THREE.PointLight(0x00ff88, 60, 100);
+      arcadeLight1.position.set(-40, 20, -20);
+      scene.add(arcadeLight1);
+      
+      const arcadeLight2 = new THREE.PointLight(0xff00ff, 50, 100);
+      arcadeLight2.position.set(40, 20, -20);
+      scene.add(arcadeLight2);
+      
+      const topLight = new THREE.DirectionalLight(0xffffff, 1.5);
+      topLight.position.set(0, 50, 0);
+      scene.add(topLight);
 
       const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1640, roughness: 0.9 });
       const addWall = (w, h, d, x, y, z) => {
@@ -1156,7 +1174,7 @@ export function lobbyDefinition(games, onPlay) {
       addWall(1, 8, ROOM * 2, ROOM, 4, 0);
 
       const backZ = -ROOM + 3;
-      const cabinetMaterial = new THREE.MeshStandardMaterial({ color: 0x151826, roughness: 0.5, metalness: 0.2 });
+      const cabinetMaterial = new THREE.MeshStandardMaterial({ color: 0x1a2540, roughness: 0.5, metalness: 0.3 }); // Brighter cabinet body
       // Extra machines are placeholders with no game attached yet.
       const slots = [...games, ...Array.from({ length: EXTRA_CABINETS }, () => null)];
       const cabinets = slots.map((game, index) => {
@@ -1174,7 +1192,7 @@ export function lobbyDefinition(games, onPlay) {
         const texture = screenTexture(THREE, label.title, label.category, game ? "PRESS E TO PLAY" : "NEW GAMES SOON");
         const screen = new THREE.Mesh(
           new THREE.PlaneGeometry(2.4, 1.6),
-          new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.9 })
+          new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 1.3 }) // Increased brightness
         );
         screen.position.set(0, 2.8, 1.01);
         const bezel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 0.05), trim);

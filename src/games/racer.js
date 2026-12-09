@@ -17,15 +17,17 @@ const TALL_BUILDING_COUNT = 8;
 const LOT_WIDTH = 24;
 const LOT_DEPTH = 16;
 const PARKED_ROADSIDE = 16;
-const AI_RACER_COUNT = 8;
-const TRAFFIC_COUNT = 6;
+const AI_RACER_COUNT = 12; // Increased from 8 for more competition
+const TRAFFIC_COUNT = 10; // Increased from 6 for busier streets
 const CAR_RADIUS = 1.9;
 const EDGE = WORLD / 2 - 8;
-const AI_COLORS = [0x2a7fff, 0xffffff, 0x2ad16b, 0xf5a623, 0x8e44ad, 0x222222];
+const AI_COLORS = [0x2a7fff, 0xffffff, 0x2ad16b, 0xf5a623, 0x8e44ad, 0x222222, 0xff1744, 0x00bcd4];
 const PARKED_COLORS = [0xc0392b, 0x95a5a6, 0x34495e, 0xecf0f1, 0x2c3e50, 0xd35400];
 const LAKE_COUNT = 3;
 const BRIDGE_COUNT = 2;
 const OVERPASS_COUNT = 2;
+const WEATHER_EFFECTS = true; // Enable dynamic weather
+const LIGHT_INTENSITY = 2.5; // Brighter racing environment
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -90,7 +92,7 @@ export const racer = {
   id: "racer-3d",
   title: "Racer 3D",
   category: "Racing",
-  tag: "Drive anywhere. Stick to the road for speed, cut across the grass, dodge traffic, and beat six AI racers over three laps.",
+  tag: "Race freely across a beautiful city! Collect rings, beat 12 AI racers, dodge traffic, and compete for the fastest lap. Drive on roads for speed or cut through grass. 3 laps to victory!",
   create(kit) {
     const { THREE, scene, camera, keys, hud } = kit;
     const rand = seeded(20260);
@@ -103,6 +105,23 @@ export const racer = {
     scene.fog.near = 120;
     scene.fog.far = 460;
     scene.fog.color.set(0x87ceeb); // Match fog to sky
+    
+    // Add bright sun-like lighting for daytime racing
+    const sunLight = new THREE.DirectionalLight(0xffffff, LIGHT_INTENSITY);
+    sunLight.position.set(100, 150, 100);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.far = 500;
+    sunLight.shadow.camera.left = -380;
+    sunLight.shadow.camera.right = 380;
+    sunLight.shadow.camera.top = 380;
+    sunLight.shadow.camera.bottom = -380;
+    scene.add(sunLight);
+    
+    // Add fill light for shadows
+    const fillLight = new THREE.HemisphereLight(0x87ceeb, 0x654321, 0.4);
+    scene.add(fillLight);
 
     const points = [];
     for (let i = 0; i < 28; i++) {
@@ -867,7 +886,13 @@ export const racer = {
         if (flashIntensity > 0) {
           scene.fog.color.setHSL(0, 0, Math.max(0.15, 0.4 - flashIntensity * 0.2));
         } else {
-          scene.fog.color.set(0x666666);
+          // Dynamic weather effects based on lap progress
+          const weatherCycle = (elapsed * 0.3) % 1; // Weather transitions over time
+          const skyColor = weatherCycle < 0.5 
+            ? new THREE.Color(0x87ceeb).lerp(new THREE.Color(0x6b7f99), weatherCycle * 2) // Daytime to overcast
+            : new THREE.Color(0x6b7f99).lerp(new THREE.Color(0x87ceeb), (weatherCycle - 0.5) * 2); // Back to clear
+          scene.fog.color.copy(skyColor);
+          scene.background.copy(skyColor);
         }
 
         for (const racer of racers) {
@@ -898,11 +923,12 @@ export const racer = {
         camera.lookAt(car.position.clone().add(new THREE.Vector3(0, 1, 0)));
 
         const kmh = Math.round(Math.abs(state.speed) * 9);
-        const status = state.finished ? "FINISHED" : `Lap ${state.lap + 1}/${LAPS}`;
-        const best = state.bestLap ? ` · Best ${state.bestLap.toFixed(1)}s` : "";
-        const surface = state.onRoad ? "Road" : "Grass";
-        const damageStatus = state.damage > 0 ? ` · Damage ${Math.round(state.damage)}%` : "";
-        hud.textContent = `Racer 3D · ${status} · Pos ${position}/${AI_RACER_COUNT + 1} · Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${damageStatus}${best}`;
+        const status = state.finished ? "🏁 FINISHED! YOU WON!" : `Lap ${state.lap + 1}/${LAPS}`;
+        const best = state.bestLap ? ` · Best Lap ${state.bestLap.toFixed(1)}s` : "";
+        const surface = state.onRoad ? "🛣️ Road" : "🌱 Grass";
+        const damageStatus = state.damage > 0 ? ` · 🔧 Damage ${Math.round(state.damage)}%` : "";
+        const speedEmoji = kmh > 150 ? "🚀" : kmh > 100 ? "🏎️" : kmh > 50 ? "🚗" : "🐌";
+        hud.textContent = `${speedEmoji} Racer 3D · ${status} · 🏁 Pos ${position}/${AI_RACER_COUNT + 1} · 💍 Rings ${state.ringsTaken}/${RING_COUNT} · ${kmh} km/h · ${surface}${damageStatus}${best}`;
       }
     };
   }
