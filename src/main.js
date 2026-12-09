@@ -3,6 +3,7 @@ import { GAMES } from "./games.js";
 import { CATALOG } from "./games/catalog.js";
 import { runGame } from "./kit.js";
 import { lobbyDefinition } from "./games/lobby.js";
+import { arcadeEntranceDefinition } from "./games/arcade-entrance.js";
 
 const grid = document.querySelector("#game-grid");
 const home = document.querySelector("#home");
@@ -96,7 +97,7 @@ function closeGame(goHome = true) {
 }
 
 function openLobby() {
-  openGame(lobbyDefinition(allGames(), openGame));
+  openGame(arcadeEntranceDefinition(allGames(), openGame));
 }
 
 document.querySelector("#lobby-button").addEventListener("click", openLobby);
