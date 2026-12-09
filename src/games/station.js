@@ -8,7 +8,7 @@ import { loadWallet } from "./wallet.js";
 import { spaceFlightDefinition } from "./space-flight.js";
 import { mainShipDefinition } from "./main-ship.js";
 
-const HALF = 60; // Doubled to accommodate more interconnected rooms
+const HALF = 60; // Space station half-width
 const ROOM_EDGE = 8;
 // Each room's door sits at the middle of its wall span, which keeps the straight north-south hallway clear.
 const DOOR_AT = (HALF + ROOM_EDGE) / 2;
@@ -22,31 +22,35 @@ const BOSS_PADS = [
   { boss: BOSSES[1], x: 22.5, z: 13.5 },
   { boss: BOSSES[2], x: 17, z: 24 },
 ];
-// Volcano chamber - new interconnected room
-const VOLCANO_CHAMBER = {
-  centerX: 50,
-  centerZ: 50,
-  radius: 25,
-  roomX: 55,
-  roomZ: 55,
+
+// Staircase leading up to the Racing Platform (Heavy Station)
+// Player walks up these stairs to reach the racing level
+const STAIRCASE = {
+  startX: 0,
+  startZ: -65,  // South side of the main station
+  stepCount: 20,
+  stepHeight: 0.5,
+  stepDepth: 1.0,
+  stepWidth: 8,
+  topY: 10,  // Height of racing platform
+  racingPlatformStart: -65,
 };
 
-// Lab/reactor rooms connected via hallways
+// Lab/reactor rooms connected via hallways (only complete, finished rooms - no secret/incomplete areas)
 const LAB_ROOMS = [
   { name: "Chemistry Lab", x: -50, z: 50, w: 24, h: 20, doorDir: "east" },
   { name: "Physics Lab", x: -50, z: -50, w: 24, h: 20, doorDir: "east" },
   { name: "Reactor Room", x: 50, z: -50, w: 24, h: 20, doorDir: "west" },
-  { name: "Anomaly Zone", x: 50, z: 50, w: 24, h: 20, doorDir: "west" },
 ];
 
-// Hallways connecting all major areas
+// Hallways connecting all major areas (all walkable, no teleports)
 const HALLWAYS = [
   { from: { x: -24, z: 0 }, to: { x: 24, z: 0 }, width: 6, name: "East-West Main Hallway" },
   { from: { x: 0, z: -24 }, to: { x: 0, z: 24 }, width: 6, name: "North-South Main Hallway" },
   { from: { x: -50, z: 50 }, to: { x: -24, z: 50 }, width: 5, name: "Chemistry Access" },
   { from: { x: -50, z: -50 }, to: { x: -24, z: -50 }, width: 5, name: "Physics Access" },
   { from: { x: 50, z: -50 }, to: { x: 24, z: -50 }, width: 5, name: "Reactor Access" },
-  { from: { x: 55, z: 50 }, to: { x: 24, z: 50 }, width: 5, name: "Volcano Access" },
+  { from: { x: 0, z: -24 }, to: { x: 0, z: -65 }, width: 6, name: "Staircase Access Hallway" },
 ];
 // Where the player reappears after leaving a boss arena, just in front of the pad area.
 const BOSS_RETURN = { x: 17, z: 20 };
@@ -204,42 +208,79 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         }
       }
 
-      // Add volcano chamber as interconnected room with lava
-      const volcanoMaterial = new THREE.MeshStandardMaterial({ 
-        color: 0x8B0000,
-        emissive: 0xFF4500,
-        emissiveIntensity: 0.8,
-        roughness: 0.4
+      // Add staircase leading up to the Racing Platform (Heavy Station)
+      const stair = STAIRCASE;
+      const stairMaterial = new THREE.MeshStandardMaterial({ color: 0x444455, metalness: 0.3, roughness: 0.7 });
+      const railMaterial = new THREE.MeshStandardMaterial({ color: 0x00c8e0, metalness: 0.6, roughness: 0.3 });
+      
+      // Build stairs - each step is a box
+      for (let i = 0; i < stair.stepCount; i++) {
+        const stepX = stair.startX;
+        const stepZ = stair.startZ + (i * stair.stepDepth);
+        const stepY = (i * stair.stepHeight) + (stair.stepHeight / 2);
+        
+        const step = new THREE.Mesh(new THREE.BoxGeometry(stair.stepWidth, stair.stepHeight, stair.stepDepth), stairMaterial);
+        step.position.set(stepX, stepY, stepZ);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        scene.add(step);
+        
+        // Add collision box for stairs
+        solids.push({ 
+          minX: stepX - stair.stepWidth / 2, 
+          maxX: stepX + stair.stepWidth / 2, 
+          minZ: stepZ - stair.stepDepth / 2, 
+          maxZ: stepZ + stair.stepDepth / 2 
+        });
+        
+        // Add guardrails on each side of stairs
+        if (i % 2 === 0) {
+          const railLeft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, stair.stepDepth * 0.8), railMaterial);
+          railLeft.position.set(stepX - (stair.stepWidth / 2) - 0.3, stepY + 1, stepZ);
+          railLeft.castShadow = true;
+          scene.add(railLeft);
+          
+          const railRight = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, stair.stepDepth * 0.8), railMaterial);
+          railRight.position.set(stepX + (stair.stepWidth / 2) + 0.3, stepY + 1, stepZ);
+          railRight.castShadow = true;
+          scene.add(railRight);
+        }
+      }
+      
+      // Platform at top of stairs (Racing Platform entrance)
+      const racingPlatform = new THREE.Mesh(
+        new THREE.BoxGeometry(stair.stepWidth + 4, 1, stair.stepWidth + 4),
+        stairMaterial
+      );
+      racingPlatform.position.set(stair.startX, stair.topY + 1, stair.startZ + (stair.stepCount * stair.stepDepth));
+      racingPlatform.castShadow = true;
+      racingPlatform.receiveShadow = true;
+      scene.add(racingPlatform);
+      
+      // Add warning/directional sign to racing platform
+      const racingSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(4, 2),
+        new THREE.MeshBasicMaterial({ map: makeTexture(THREE, 512, 256, (g, w, h) => {
+          g.fillStyle = "#1a1a2e";
+          g.fillRect(0, 0, w, h);
+          g.fillStyle = "#00ff00";
+          g.font = "bold 32px Arial";
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText("RACING PLATFORM", w / 2, h / 3);
+          g.font = "16px Arial";
+          g.fillText("⬆ Upward ⬆", w / 2, (h * 2) / 3);
+        }) })
+      );
+      racingSign.position.set(stair.startX, stair.topY + 3, stair.startZ + (stair.stepCount * stair.stepDepth));
+      scene.add(racingSign);
+      
+      solids.push({ 
+        minX: stair.startX - stair.stepWidth / 2 - 2, 
+        maxX: stair.startX + stair.stepWidth / 2 + 2, 
+        minZ: stair.startZ + (stair.stepCount * stair.stepDepth) - stair.stepWidth / 2 - 2, 
+        maxZ: stair.startZ + (stair.stepCount * stair.stepDepth) + stair.stepWidth / 2 + 2 
       });
-      
-      // Volcano outer walls
-      const volRadius = VOLCANO_CHAMBER.radius;
-      const volX = VOLCANO_CHAMBER.centerX;
-      const volZ = VOLCANO_CHAMBER.centerZ;
-      addWall(volRadius * 2, 1, volX, volZ - volRadius); // North wall
-      addWall(volRadius * 2, 1, volX, volZ + volRadius); // South wall
-      addWall(1, volRadius * 2, volX - volRadius, volZ); // West wall
-      addWall(1, volRadius * 2, volX + volRadius, volZ); // East wall
-      
-      // Volcano chamber floor - animated lava
-      const lavaGeometry = new THREE.CylinderGeometry(volRadius - 2, volRadius - 2, 0.5, 64);
-      const lava = new THREE.Mesh(lavaGeometry, volcanoMaterial);
-      lava.position.set(volX, 0.25, volZ);
-      lava.castShadow = true;
-      lava.receiveShadow = true;
-      scene.add(lava);
-      
-      // Volcano core - large hot structure
-      const volumeCore = new THREE.Mesh(new THREE.CylinderGeometry(8, 10, 12, 32), volcanoMaterial);
-      volumeCore.position.set(volX, 6, volZ);
-      volumeCore.castShadow = true;
-      scene.add(volumeCore);
-      
-      // Add dramatic volcano lighting
-      scene.add(new THREE.PointLight(0xFF4500, 50, 60, 2).translateX(volX).translateY(8).translateZ(volZ));
-      scene.add(new THREE.PointLight(0xFF6347, 40, 50, 2).translateX(volX - 10).translateY(10).translateZ(volZ + 10));
-      
-      solids.push({ minX: volX - volRadius, maxX: volX + volRadius, minZ: volZ - volRadius, maxZ: volZ + volRadius });
 
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
       ceiling.rotation.x = Math.PI / 2;
@@ -573,17 +614,6 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         if (active) {
           updateMini(dt, pressed);
         } else {
-          // Check if player is in volcano damage zone (gets progressively more dangerous)
-          const distToVolcano = Math.hypot(player.x - VOLCANO_CHAMBER.centerX, player.z - VOLCANO_CHAMBER.centerZ);
-          if (distToVolcano < VOLCANO_CHAMBER.radius - 5) {
-            // Inside volcano - take heat damage
-            const damageIntensity = Math.max(0, (1 - (distToVolcano / (VOLCANO_CHAMBER.radius - 5))) * 0.5);
-            if (Math.random() < damageIntensity * 0.3 * dt) {
-              takeDamage(ENEMY_DAMAGE * damageIntensity);
-              showMessage(`🔥 HEAT DAMAGE! Health: ${player.health}`);
-            }
-          }
-
           if (keys.has("ArrowLeft")) player.yaw += dt * TURN_SPEED;
           if (keys.has("ArrowRight")) player.yaw -= dt * TURN_SPEED;
           const forwardInput = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);

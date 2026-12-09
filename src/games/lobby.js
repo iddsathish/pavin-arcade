@@ -6,6 +6,10 @@ import { OUTAGE_FEAR, addElectricalPanel, addVentGrilles, createCrawler, createM
 import { stationDefinition } from "./station.js";
 import { buildChair, createRobotAI, stunRobot } from "./lab-robots.js";
 import { buildSign, createChatFeed } from "./ambient-text.js";
+import { 
+  groundTexture, asphaltTexture, concreteTexture, metalTexture, brickTexture, 
+  woodTexture, stripeTexture, skyTexture, neonGlowTexture, glassTexture 
+} from "../textures.js";
 import {
   FORGE_UNITS_PER_FUEL,
   SHOP_ITEMS,
