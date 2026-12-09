@@ -132,6 +132,7 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       // Outer walls with a gap in the south wall for the airlock. The lintel closes the top of the gap.
       const wallY = WALL_HEIGHT / 2;
       const walls = [];
+      const solids = []; // Initialize early - will be populated as we build
       const addWall = (w, d, x, z) => {
         addBox(w, WALL_HEIGHT, d, x, wallY, z);
         walls.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
@@ -300,12 +301,11 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       scene.add(new THREE.PointLight(0xfff1dd, 40, 30, 2).translateX(10.5).translateY(8).translateZ(-3));
 
       const clickables = [];
-      const solids = [
-        { minX: -3, maxX: 3, minZ: -3, maxZ: 3 },
-        ...walls,
-        ...CONSOLES.map((spot) => ({ minX: spot.x - 1.4, maxX: spot.x + 1.4, minZ: spot.z - 1.4, maxZ: spot.z + 1.4 })),
-        { minX: CRATE.x - 1.4, maxX: CRATE.x + 1.4, minZ: CRATE.z - 1.4, maxZ: CRATE.z + 1.4 },
-      ];
+      // Add initial solids that were here before
+      solids.push({ minX: -3, maxX: 3, minZ: -3, maxZ: 3 });
+      solids.push(...walls);
+      solids.push(...CONSOLES.map((spot) => ({ minX: spot.x - 1.4, maxX: spot.x + 1.4, minZ: spot.z - 1.4, maxZ: spot.z + 1.4 })));
+      solids.push({ minX: CRATE.x - 1.4, maxX: CRATE.x + 1.4, minZ: CRATE.z - 1.4, maxZ: CRATE.z + 1.4 });
 
       // Consoles face the core. Each screen starts a mini-game on E or click.
       const consoles = CONSOLES.map((spot) => {
