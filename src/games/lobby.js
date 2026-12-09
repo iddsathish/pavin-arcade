@@ -531,6 +531,59 @@ function buildLab(THREE, scene) {
   buildSign(THREE, scene, "CHEMISTRY", { x: MIX_BENCH.x, y: 2.5, z: MIX_BENCH.z }, 2.6);
   buildSign(THREE, scene, "COMPUTER", { x: TERMINAL.x, y: 3.2, z: TERMINAL.z }, 2.2);
 
+  // Security monitoring station: reinforced room with surveillance displays and robot guard
+  const securityX = TERMINAL.x + 8;
+  const securityZ = TERMINAL.z;
+  const securityWallMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, metalness: 0.5, roughness: 0.4 });
+  const securityScreenMaterial = new THREE.MeshStandardMaterial({ 
+    color: 0x001a33, 
+    emissive: 0x00ff66, 
+    emissiveIntensity: 0.8,
+    roughness: 0.2 
+  });
+  
+  // Security room walls
+  const securityWallBack = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, 0.3), securityWallMaterial);
+  securityWallBack.position.set(securityX, 1.75, securityZ - 3.2);
+  scene.add(securityWallBack);
+  obstacles.push({ minX: securityX - 3, maxX: securityX + 3, minZ: securityZ - 3.4, maxZ: securityZ - 3 });
+  
+  const securityWallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.5, 5), securityWallMaterial);
+  securityWallLeft.position.set(securityX - 3.15, 1.75, securityZ - 1);
+  scene.add(securityWallLeft);
+  obstacles.push({ minX: securityX - 3.3, maxX: securityX - 3, minZ: securityZ - 3.5, maxZ: securityZ + 1.5 });
+  
+  // Security monitors (3 screens)
+  for (let i = 0; i < 3; i++) {
+    const screenX = securityX - 2.2 + i * 1.8;
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 0.2), securityScreenMaterial);
+    screen.position.set(screenX, 2.4, securityZ - 3);
+    screen.castShadow = true;
+    scene.add(screen);
+    
+    // Monitor bezel
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 0.3), securityWallMaterial);
+    bezel.position.set(screenX, 2.4, securityZ - 2.95);
+    scene.add(bezel);
+  }
+  
+  // Security door frame with reinforced glass
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 2), securityScreenMaterial);
+  doorGlass.position.set(securityX + 2.8, 1.2, securityZ - 1);
+  scene.add(doorGlass);
+  
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3, 2.3), securityWallMaterial);
+  doorFrame.position.set(securityX + 3, 1.5, securityZ - 1);
+  scene.add(doorFrame);
+  obstacles.push({ minX: securityX + 2.8, maxX: securityX + 3.2, minZ: securityZ - 2.3, maxZ: securityZ + 0.3 });
+  
+  // Warning light on security room
+  const warningLight = new THREE.PointLight(0xff3b2f, 2, 8);
+  warningLight.position.set(securityX - 2.8, 3.3, securityZ);
+  scene.add(warningLight);
+  
+  buildSign(THREE, scene, "SECURITY", { x: securityX - 1, y: 3.4, z: securityZ - 3.4 }, 1.8);
+
   return {
     robots,
     seats,
@@ -549,6 +602,8 @@ function buildLab(THREE, scene) {
         const on = Math.sin(elapsed * 3 + led.phase) > -0.3;
         led.material.color.copy(on ? led.color : dimLed);
       }
+      // Animate security monitors with pulsing effect
+      warningLight.intensity = 1.5 + Math.sin(elapsed * 3) * 0.8;
       if (smoke.visible) {
         smoke.children.forEach((puff, index) => {
           const rise = (elapsed * 0.6 + index * 0.2) % 1.5;
@@ -1170,17 +1225,89 @@ export function lobbyDefinition(games, onPlay) {
       const airlockX = -ROOM + 1.5;
       const airlockFrame = new THREE.MeshStandardMaterial({ color: 0x3b4658, metalness: 0.5, roughness: 0.5 });
       const airlockTrim = new THREE.MeshStandardMaterial({ color: 0x00c8e0, emissive: 0x00c8e0, emissiveIntensity: 1.2 });
+      const fluidPipeMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x1a7a9a, 
+        emissive: 0x00e5ff, 
+        emissiveIntensity: 0.6,
+        metalness: 0.4, 
+        roughness: 0.3 
+      });
+      const tunnelGlow = new THREE.MeshStandardMaterial({ 
+        color: 0x0099cc, 
+        emissive: 0x00ddff, 
+        emissiveIntensity: 0.9,
+        metalness: 0.6, 
+        roughness: 0.2 
+      });
+      
       const airlock = new THREE.Group();
-      for (const z of [-1.6, 1.6]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.2, 0.3), airlockFrame);
+      
+      // Main fluid tunnel structure: large horizontal tube connecting the spaces
+      const tunnelRadius = 1.1;
+      const tunnelLength = 3;
+      const tunnelGeometry = new THREE.CylinderGeometry(tunnelRadius, tunnelRadius, tunnelLength, 16, 1, false);
+      tunnelGeometry.rotateZ(Math.PI / 2);
+      const tunnel = new THREE.Mesh(tunnelGeometry, fluidPipeMaterial);
+      tunnel.position.set(airlockX - tunnelLength / 2 - 1, 1.8, 0);
+      airlock.add(tunnel);
+      
+      // Entrance frame with posts and reinforcement
+      for (const z of [-1.8, 1.8]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.2, 0.5), airlockFrame);
         post.position.set(airlockX, 2.1, z);
         airlock.add(post);
+        
+        // Structural reinforcement rings around the tunnel
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(tunnelRadius + 0.3, 0.2, 8, 16),
+          airlockFrame
+        );
+        ring.rotation.z = Math.PI / 2;
+        ring.position.set(airlockX - 1.2, 1.8, z);
+        airlock.add(ring);
       }
-      const header = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 3.5), airlockTrim);
-      header.position.set(airlockX, 4.3, 0);
-      const airlockLight = new THREE.PointLight(0x00e5ff, 3, 8);
-      airlockLight.position.set(airlockX + 1, 3, 0);
-      airlock.add(header, airlockLight);
+      
+      // Top reinforcement beam
+      const header = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 3.6), airlockTrim);
+      header.position.set(airlockX - 1.2, 4.3, 0);
+      airlock.add(header);
+      
+      // Fluid flow visualization: glowing interior
+      const fluidInterior = new THREE.Mesh(
+        new THREE.CylinderGeometry(tunnelRadius * 0.85, tunnelRadius * 0.85, tunnelLength * 0.9, 16, 1, true),
+        tunnelGlow
+      );
+      fluidInterior.rotation.z = Math.PI / 2;
+      fluidInterior.position.set(airlockX - tunnelLength / 2 - 1, 1.8, 0);
+      airlock.add(fluidInterior);
+      
+      // Control panels on either side
+      const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0x002244, roughness: 0.8 });
+      const panelScreenMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x003366, 
+        emissive: 0x0099ff, 
+        emissiveIntensity: 0.7,
+        roughness: 0.3 
+      });
+      for (const sx of [-1, 1]) {
+        const panelBase = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.3), panelMaterial);
+        panelBase.position.set(airlockX + sx * 0.8, 1.8, 0);
+        airlock.add(panelBase);
+        
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.8, 0.1), panelScreenMaterial);
+        screen.position.set(airlockX + sx * 0.8, 1.8, sx * 0.2);
+        airlock.add(screen);
+      }
+      
+      // Atmospheric lights
+      const airlockLight = new THREE.PointLight(0x00e5ff, 4, 12);
+      airlockLight.position.set(airlockX - 2, 2.5, 0);
+      airlock.add(airlockLight);
+      
+      const airlockLight2 = new THREE.PointLight(0x0099ff, 3, 10);
+      airlockLight2.position.set(airlockX + 0.5, 1.5, 0);
+      airlock.add(airlockLight2);
+      
       scene.add(airlock);
 
       const lab = buildLab(THREE, scene);
