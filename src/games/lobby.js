@@ -1238,99 +1238,127 @@ export function lobbyDefinition(games, onPlay) {
       const computer = buildComputerPanel(games, launch);
       const chat = createChatFeed();
 
-      // The airlock on the left wall connects the lab to the space station. Walking through it docks you there.
-      const airlockGame = stationDefinition(
+      // Staircase entry to the space station on the left wall
+      const stationGame = stationDefinition(
         () => onPlay(lobbyDefinition(games, onPlay)),
         onPlay,
         { skipCutscene: true }
       );
-      const airlockX = -ROOM + 1.5;
-      const airlockFrame = new THREE.MeshStandardMaterial({ color: 0x3b4658, metalness: 0.5, roughness: 0.5 });
-      const airlockTrim = new THREE.MeshStandardMaterial({ color: 0x00c8e0, emissive: 0x00c8e0, emissiveIntensity: 1.2 });
-      const fluidPipeMaterial = new THREE.MeshStandardMaterial({ 
-        color: 0x1a7a9a, 
-        emissive: 0x00e5ff, 
-        emissiveIntensity: 0.6,
-        metalness: 0.4, 
-        roughness: 0.3 
-      });
-      const tunnelGlow = new THREE.MeshStandardMaterial({ 
-        color: 0x0099cc, 
-        emissive: 0x00ddff, 
-        emissiveIntensity: 0.9,
-        metalness: 0.6, 
-        roughness: 0.2 
+      const stairX = -ROOM + 1.5;
+      const stairZ = 0;
+      
+      const stairsMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x4a5568, 
+        metalness: 0.7, 
+        roughness: 0.3,
+        emissive: 0x1a2a3a,
+        emissiveIntensity: 0.3
       });
       
-      const airlock = new THREE.Group();
+      const railMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x00c8e0, 
+        metalness: 0.9, 
+        roughness: 0.2,
+        emissive: 0x00c8e0,
+        emissiveIntensity: 0.6
+      });
       
-      // Main fluid tunnel structure: large horizontal tube connecting the spaces
-      const tunnelRadius = 1.1;
-      const tunnelLength = 3;
-      const tunnelGeometry = new THREE.CylinderGeometry(tunnelRadius, tunnelRadius, tunnelLength, 16, 1, false);
-      tunnelGeometry.rotateZ(Math.PI / 2);
-      const tunnel = new THREE.Mesh(tunnelGeometry, fluidPipeMaterial);
-      tunnel.position.set(airlockX - tunnelLength / 2 - 1, 1.8, 0);
-      airlock.add(tunnel);
+      const staircase = new THREE.Group();
       
-      // Entrance frame with posts and reinforcement
-      for (const z of [-1.8, 1.8]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.2, 0.5), airlockFrame);
-        post.position.set(airlockX, 2.1, z);
-        airlock.add(post);
-        
-        // Structural reinforcement rings around the tunnel
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(tunnelRadius + 0.3, 0.2, 8, 16),
-          airlockFrame
+      // Create stairs going up to the platform
+      const numSteps = 8;
+      const stepWidth = 1.6;
+      const stepHeight = 0.5;
+      const stepDepth = 0.5;
+      
+      for (let i = 0; i < numSteps; i++) {
+        const step = new THREE.Mesh(
+          new THREE.BoxGeometry(stepWidth, stepHeight, stepDepth),
+          stairsMaterial
         );
-        ring.rotation.z = Math.PI / 2;
-        ring.position.set(airlockX - 1.2, 1.8, z);
-        airlock.add(ring);
+        step.position.set(
+          stairX,
+          i * stepHeight + stepHeight / 2,
+          stairZ + i * stepDepth
+        );
+        step.castShadow = true;
+        step.receiveShadow = true;
+        staircase.add(step);
       }
       
-      // Top reinforcement beam
-      const header = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 3.6), airlockTrim);
-      header.position.set(airlockX - 1.2, 4.3, 0);
-      airlock.add(header);
+      // Left railing
+      for (let i = 0; i <= numSteps; i++) {
+        const railPost = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15, 1.5, 0.15),
+          railMaterial
+        );
+        railPost.position.set(
+          stairX - stepWidth / 2 - 0.2,
+          i * stepHeight + 0.75,
+          stairZ + i * stepDepth
+        );
+        railPost.castShadow = true;
+        staircase.add(railPost);
+      }
       
-      // Fluid flow visualization: glowing interior
-      const fluidInterior = new THREE.Mesh(
-        new THREE.CylinderGeometry(tunnelRadius * 0.85, tunnelRadius * 0.85, tunnelLength * 0.9, 16, 1, true),
-        tunnelGlow
+      // Right railing
+      for (let i = 0; i <= numSteps; i++) {
+        const railPost = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15, 1.5, 0.15),
+          railMaterial
+        );
+        railPost.position.set(
+          stairX + stepWidth / 2 + 0.2,
+          i * stepHeight + 0.75,
+          stairZ + i * stepDepth
+        );
+        railPost.castShadow = true;
+        staircase.add(railPost);
+      }
+      
+      // Top platform for entering the station
+      const platform = new THREE.Mesh(
+        new THREE.BoxGeometry(stepWidth + 1, 0.3, stepDepth + 0.5),
+        stairsMaterial
       );
-      fluidInterior.rotation.z = Math.PI / 2;
-      fluidInterior.position.set(airlockX - tunnelLength / 2 - 1, 1.8, 0);
-      airlock.add(fluidInterior);
+      platform.position.set(
+        stairX,
+        numSteps * stepHeight + 0.15,
+        stairZ + numSteps * stepDepth + 0.5
+      );
+      platform.castShadow = true;
+      platform.receiveShadow = true;
+      staircase.add(platform);
       
-      // Control panels on either side
-      const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0x002244, roughness: 0.8 });
-      const panelScreenMaterial = new THREE.MeshStandardMaterial({ 
-        color: 0x003366, 
-        emissive: 0x0099ff, 
-        emissiveIntensity: 0.7,
-        roughness: 0.3 
-      });
-      for (const sx of [-1, 1]) {
-        const panelBase = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, 0.3), panelMaterial);
-        panelBase.position.set(airlockX + sx * 0.8, 1.8, 0);
-        airlock.add(panelBase);
-        
-        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.8, 0.1), panelScreenMaterial);
-        screen.position.set(airlockX + sx * 0.8, 1.8, sx * 0.2);
-        airlock.add(screen);
-      }
+      // Door frame above stairs
+      const doorFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(stepWidth + 0.5, 2.5, 0.3),
+        new THREE.MeshStandardMaterial({ 
+          color: 0x2a3a4a, 
+          metalness: 0.8, 
+          roughness: 0.4,
+          emissive: 0x00c8e0,
+          emissiveIntensity: 0.4
+        })
+      );
+      doorFrame.position.set(
+        stairX,
+        numSteps * stepHeight + 2,
+        stairZ + numSteps * stepDepth + 0.6
+      );
+      doorFrame.castShadow = true;
+      staircase.add(doorFrame);
       
-      // Atmospheric lights
-      const airlockLight = new THREE.PointLight(0x00e5ff, 4, 12);
-      airlockLight.position.set(airlockX - 2, 2.5, 0);
-      airlock.add(airlockLight);
+      // Atmospheric lighting
+      const stairLight = new THREE.PointLight(0x00e5ff, 5, 20);
+      stairLight.position.set(stairX, numSteps * stepHeight + 2, stairZ + numSteps * stepDepth + 1);
+      staircase.add(stairLight);
       
-      const airlockLight2 = new THREE.PointLight(0x0099ff, 3, 10);
-      airlockLight2.position.set(airlockX + 0.5, 1.5, 0);
-      airlock.add(airlockLight2);
+      const stairLight2 = new THREE.PointLight(0x0099ff, 3, 15);
+      stairLight2.position.set(stairX - 2, numSteps * stepHeight + 1, stairZ);
+      staircase.add(stairLight2);
       
-      scene.add(airlock);
+      scene.add(staircase);
 
       const lab = buildLab(THREE, scene);
       const fuelRoom = buildFuelRoom(THREE, scene);
@@ -1339,6 +1367,8 @@ export function lobbyDefinition(games, onPlay) {
         ...lab.obstacles,
         ...cabinets.map((cabinet) => ({ minX: cabinet.x - 1.5, maxX: cabinet.x + 1.5, minZ: backZ - 1, maxZ: backZ + 1 })),
         { minX: TERMINAL.x - 1.2, maxX: TERMINAL.x + 1.2, minZ: TERMINAL.z - 1.2, maxZ: TERMINAL.z + 1.2 },
+        // Staircase collision - blocks sides but allows walking up
+        { minX: stairX - stepWidth / 2 - 0.5, maxX: stairX + stepWidth / 2 + 0.5, minZ: stairZ - 1, maxZ: stairZ + numSteps * stepDepth + 1 },
       ];
       const playerSolids = [
         ...solids,
@@ -2302,8 +2332,8 @@ export function lobbyDefinition(games, onPlay) {
             chatTimer = 8 + Math.random() * 8;
           }
           lab.update(elapsed);
-          const airlockDistance = Math.hypot(player.x - airlockX, player.z);
-          if (airlockDistance < AIRLOCK_RANGE) launch(airlockGame);
+          const stairDistance = Math.hypot(player.x - stairX, player.z - stairZ);
+          if (stairDistance < AIRLOCK_RANGE) launch(stationGame);
 
           let hudText;
           if (fuelRun) {
@@ -2343,8 +2373,8 @@ export function lobbyDefinition(games, onPlay) {
                 : `Beaker: ${beakerNames()} · E to mix · Q to empty`;
           } else if (nearReactor) {
             hudText = notice && clock < notice.until ? notice.text : `Reactor ${reactorStatus()} · fuel ${reactorFuel}/${REACTOR_MAX_FUEL}`;
-          } else if (airlockDistance < AIRLOCK_RANGE * 3) {
-            hudText = "Walk through the airlock on the left wall to board the space station";
+          } else if (stairDistance < AIRLOCK_RANGE * 3) {
+            hudText = "Walk up the stairs on the left wall to board the space station";
           } else if (nearest) {
             hudText = nearest.game ? `Press E or click the screen to play ${nearest.game.title}` : "Coming soon";
           } else {
