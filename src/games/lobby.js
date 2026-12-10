@@ -1613,52 +1613,6 @@ export function lobbyDefinition(games, onPlay) {
         addCrawlVent(-10, 48, 6, false),  // North vent
       ];
 
-      // Create a chasing entity that hunts in the anomaly zone
-      const createAnomalyHunter = () => {
-        const hunterGroup = new THREE.Group();
-        const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.8, metalness: 0.3 });
-        const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0xff1a1a, emissive: 0xff1a1a, emissiveIntensity: 2 });
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.5, 0.8), bodyMaterial);
-        hunterGroup.add(body);
-        for (const sx of [-0.2, 0.2]) {
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), eyeMaterial);
-          eye.position.set(sx, 0.3, 0.5);
-          hunterGroup.add(eye);
-        }
-        anomalyGroup.add(hunterGroup);
-        let hunterX = 0, hunterZ = 35, hunterVX = 0, hunterVZ = 0;
-        hunterGroup.position.set(hunterX, 0.5, hunterZ);
-        return {
-          update(dt, pX, pZ) {
-            const dx = pX - hunterX, dz = pZ - hunterZ;
-            const dist = Math.hypot(dx, dz);
-            if (dist > 0.1 && dist < 25) {
-              hunterVX += (dx / dist) * 8 * dt;
-              hunterVZ += (dz / dist) * 8 * dt;
-            }
-            const speedLimit = 6;
-            const speed = Math.hypot(hunterVX, hunterVZ);
-            if (speed > speedLimit) {
-              hunterVX *= speedLimit / speed;
-              hunterVZ *= speedLimit / speed;
-            }
-            hunterVX *= 0.85;  // Drag
-            hunterVZ *= 0.85;
-            hunterX += hunterVX * dt;
-            hunterZ += hunterVZ * dt;
-            // Keep in bounds
-            hunterX = Math.max(-ROOM + 1, Math.min(ROOM - 1, hunterX));
-            hunterZ = Math.max(ANOMALY_MIN_Z + 1, Math.min(ANOMALY_MAX_Z - 1, hunterZ));
-            hunterGroup.position.set(hunterX, 0.5, hunterZ);
-            // Face the player
-            hunterGroup.lookAt(pX, 0.5, pZ);
-            return { x: hunterX, z: hunterZ };
-          },
-          getPosition() { return { x: hunterX, z: hunterZ }; },
-        };
-      };
-      const anomalyHunter = createAnomalyHunter();
-
       const scareTint = document.createElement("div");
       scareTint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0";
       renderer.domElement.parentElement?.append(scareTint);
@@ -2261,15 +2215,6 @@ export function lobbyDefinition(games, onPlay) {
           panel.update(powerOut);
           vents.update(dt, !powerOut);
           crawler.update(dt, powerOut);
-          const inAnomaly = player.z > ANOMALY_MIN_Z;
-          if (inAnomaly) {
-            const hunterPos = anomalyHunter.update(dt, player.x, player.z);
-            const toHunter = Math.hypot(player.x - hunterPos.x, player.z - hunterPos.z);
-            if (toHunter < 0.9) {
-              player.z = ANOMALY_MIN_Z + 1;
-              notify("The entity forces you back.", 4);
-            }
-          }
           if (powerOut && Math.random() < dt * 1.5) {
             labEffects.spawn(new THREE.Vector3(-29.6, 2.2, 8), "fizz");
           }
