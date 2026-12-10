@@ -1,28 +1,42 @@
 // Arcade entrance wrapper - Shows 3D title screen before entering the main arcade lobby
 // This creates a seamless experience: 3D Title Screen → Auto-enter 3D Arcade
 
-import { titleScreenDefinition } from "./title-screen-hybrid.js";
+import { titleScreenDefinition } from "./title-screen-enhanced.js";
 import { lobbyDefinition } from "./lobby.js";
 
 export function arcadeEntranceDefinition(games, onPlay) {
+  let titleGameDefinition = null;
+  let titleGameInstance = null;
+  
   return {
     title: "Pavin Arcade Entrance",
     create(kit) {
-      const { renderer } = kit;
-      
-      let titleShown = false;
-      
-      // Show 3D title screen immediately
-      const startArcade = () => {
-        // Create the actual lobby game
-        const lobbyGame = lobbyDefinition(games, onPlay);
-        // Launch it after a brief delay for smooth transition
-        setTimeout(() => onPlay(lobbyGame), 100);
-      };
-      
       // Create and show hybrid title screen
-      const titleGame = titleScreenDefinition(startArcade, onPlay);
-      return titleGame.create(kit);
+      titleGameDefinition = titleScreenDefinition(
+        () => {
+          // When NEW GAME is clicked:
+          // 1. Remove the title screen UI by calling end()
+          if (titleGameInstance && titleGameInstance.end) {
+            titleGameInstance.end();
+          }
+          
+          // 2. Create the actual lobby game
+          const lobbyGame = lobbyDefinition(games, onPlay);
+          
+          // 3. Launch it after a brief delay for smooth transition
+          setTimeout(() => onPlay(lobbyGame), 100);
+        },
+        onPlay
+      );
+      
+      titleGameInstance = titleGameDefinition.create(kit);
+      return titleGameInstance;
+    },
+    
+    end() {
+      if (titleGameInstance && titleGameInstance.end) {
+        titleGameInstance.end();
+      }
     }
   };
 }
