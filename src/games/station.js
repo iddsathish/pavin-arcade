@@ -36,11 +36,18 @@ const STAIRCASE = {
   racingPlatformStart: -65,
 };
 
-// Lab/reactor rooms connected via hallways (only complete, finished rooms - no secret/incomplete areas)
+// Lab/reactor rooms connected via hallways (now with secret areas, brewing labs, and hidden rooms)
 const LAB_ROOMS = [
   { name: "Chemistry Lab", x: -50, z: 50, w: 24, h: 20, doorDir: "east" },
   { name: "Physics Lab", x: -50, z: -50, w: 24, h: 20, doorDir: "east" },
   { name: "Reactor Room", x: 50, z: -50, w: 24, h: 20, doorDir: "west" },
+];
+
+// Secret and hidden rooms (brewing, anomalies, ancient lab)
+const SECRET_ROOMS = [
+  { name: "Secret Brewing Lab", x: -80, z: 50, w: 20, h: 18, doorDir: "east", isHidden: true },
+  { name: "Anomaly Zone", x: -50, z: 80, w: 30, h: 25, doorDir: "south", isHidden: true },
+  { name: "Ancient Vault", x: 80, z: 50, w: 22, h: 20, doorDir: "west", isHidden: true },
 ];
 
 // Hallways connecting all major areas (all walkable, no teleports)
@@ -51,6 +58,10 @@ const HALLWAYS = [
   { from: { x: -50, z: -50 }, to: { x: -24, z: -50 }, width: 5, name: "Physics Access" },
   { from: { x: 50, z: -50 }, to: { x: 24, z: -50 }, width: 5, name: "Reactor Access" },
   { from: { x: 0, z: -24 }, to: { x: 0, z: -65 }, width: 6, name: "Staircase Access Hallway" },
+  // Secret room access (hidden hallways)
+  { from: { x: -50, z: 50 }, to: { x: -80, z: 50 }, width: 4, name: "Brewing Lab Access", isHidden: true },
+  { from: { x: -50, z: 50 }, to: { x: -50, z: 80 }, width: 5, name: "Anomaly Zone Access", isHidden: true },
+  { from: { x: 50, z: -50 }, to: { x: 80, z: 50 }, width: 5, name: "Vault Access", isHidden: true },
 ];
 // Where the player reappears after leaving a boss arena, just in front of the pad area.
 const BOSS_RETURN = { x: 17, z: 20 };
@@ -188,6 +199,241 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         
         // Add room to solids
         solids.push({ minX: room.x - halfW, maxX: room.x + halfW, minZ: room.z - halfH, maxZ: room.z + halfH });
+        
+        // Add glass windows to Reactor Room for visibility
+        if (room.name === "Reactor Room") {
+          const glassMaterial = new THREE.MeshStandardMaterial({
+            color: 0x88ccff,
+            transparent: true,
+            opacity: 0.4,
+            metalness: 0.1,
+            roughness: 0.1,
+            emissive: 0x1188ff,
+            emissiveIntensity: 0.2
+          });
+          
+          // North wall windows
+          const northWindow = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), glassMaterial);
+          northWindow.position.set(room.x - 6, 2, room.z - halfH - 0.1);
+          northWindow.castShadow = true;
+          scene.add(northWindow);
+          
+          const northWindow2 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), glassMaterial);
+          northWindow2.position.set(room.x + 6, 2, room.z - halfH - 0.1);
+          northWindow2.castShadow = true;
+          scene.add(northWindow2);
+          
+          // South wall windows
+          const southWindow = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), glassMaterial);
+          southWindow.position.set(room.x - 6, 2, room.z + halfH + 0.1);
+          southWindow.castShadow = true;
+          scene.add(southWindow);
+          
+          const southWindow2 = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), glassMaterial);
+          southWindow2.position.set(room.x + 6, 2, room.z + halfH + 0.1);
+          southWindow2.castShadow = true;
+          scene.add(southWindow2);
+          
+          // Add bright blue reactor core visible glow
+          const coreGlow = new THREE.PointLight(0x00ffff, 2, 30);
+          coreGlow.position.set(room.x, 3, room.z);
+          scene.add(coreGlow);
+        }
+      }
+
+      // Create secret and hidden rooms with VISIBLE YELLOW DOORS
+      for (const room of SECRET_ROOMS) {
+        const halfW = room.w / 2;
+        const halfH = room.h / 2;
+        // North wall
+        addWall(room.w, 1, room.x, room.z - halfH);
+        // South wall
+        addWall(room.w, 1, room.x, room.z + halfH);
+        // West wall
+        addWall(1, room.h, room.x - halfW, room.z);
+        // East wall with door gap
+        const doorGap = 3;
+        const wallSegment1 = halfH - doorGap;
+        const wallSegment2 = halfH - doorGap;
+        addWall(1, wallSegment1, room.x + halfW, room.z - wallSegment1 / 2 - doorGap);
+        addWall(1, wallSegment2, room.x + halfW, room.z + wallSegment2 / 2 + doorGap);
+        
+        // Add room to solids
+        solids.push({ minX: room.x - halfW, maxX: room.x + halfW, minZ: room.z - halfH, maxZ: room.z + halfH });
+
+        // ADD VISIBLE BRIGHT YELLOW DOOR instead of hidden walls
+        const doorGeom = new THREE.BoxGeometry(3, 4, 0.2);
+        const doorMat = new THREE.MeshStandardMaterial({ 
+          color: 0xffff00,
+          emissive: 0xffff00,
+          emissiveIntensity: 1.2,
+          metalness: 0.3,
+          roughness: 0.2
+        });
+        const door = new THREE.Mesh(doorGeom, doorMat);
+        
+        // Add bright yellow point light at each door for extreme visibility
+        const doorLight = new THREE.PointLight(0xffff00, 2, 20);
+        
+        // Position door at entrance to secret room
+        if (room.name === "Secret Brewing Lab") {
+          door.position.set(room.x - halfW - 1.5, 2, room.z);
+          doorLight.position.set(room.x - halfW - 1.5, 2.5, room.z);
+          door.userData = { type: 'door', label: '🚪 Secret Brewing Lab - Press E to enter', isOpen: false };
+        } else if (room.name === "Anomaly Zone") {
+          door.position.set(room.x, 2, room.z - halfH - 1.5);
+          doorLight.position.set(room.x, 2.5, room.z - halfH - 1.5);
+          door.userData = { type: 'door', label: '⚠️ Anomaly Zone - Dangerous! Press E', isOpen: false };
+        } else if (room.name === "Ancient Vault") {
+          door.position.set(room.x + halfW + 1.5, 2, room.z);
+          doorLight.position.set(room.x + halfW + 1.5, 2.5, room.z);
+          door.userData = { type: 'door', label: '🔐 Ancient Vault - Treasures Within! Press E', isOpen: false };
+        }
+        
+        door.castShadow = true;
+        door.receiveShadow = true;
+        scene.add(door);
+        scene.add(doorLight);
+        clickables.push(door);
+
+        // Secret room specific features
+        if (room.name === "Secret Brewing Lab") {
+          // Add brewing stations (cauldron-like vessels with glowing materials)
+          const brewingStations = [
+            { x: room.x - 8, z: room.z - 6 },
+            { x: room.x, z: room.z - 6 },
+            { x: room.x + 8, z: room.z - 6 },
+            { x: room.x - 8, z: room.z + 6 },
+            { x: room.x + 8, z: room.z + 6 },
+          ];
+          
+          for (const station of brewingStations) {
+            const brewingGeom = new THREE.CylinderGeometry(1.5, 1.8, 2.5, 8);
+            const brewingMat = new THREE.MeshStandardMaterial({ 
+              color: 0x2a4d7f, 
+              metalness: 0.4, 
+              roughness: 0.5,
+              emissive: 0x1a3d6f,
+              emissiveIntensity: 0.3
+            });
+            const brewStation = new THREE.Mesh(brewingGeom, brewingMat);
+            brewStation.position.set(station.x, 1.2, station.z);
+            brewStation.castShadow = true;
+            brewStation.receiveShadow = true;
+            scene.add(brewStation);
+            
+            // Add glow particles above station
+            const particleCount = 15;
+            const particles = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+            for (let i = 0; i < particleCount * 3; i += 3) {
+              positions[i] = (Math.random() - 0.5) * 2 + station.x;
+              positions[i + 1] = 2 + Math.random() * 1.5;
+              positions[i + 2] = (Math.random() - 0.5) * 2 + station.z;
+            }
+            particles.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const particleMat = new THREE.PointsMaterial({ 
+              color: 0x00ff88, 
+              size: 0.2,
+              sizeAttenuation: true 
+            });
+            const particleSystem = new THREE.Points(particles, particleMat);
+            scene.add(particleSystem);
+          }
+
+          // Add chemical items scattered around (can be picked up for brewing)
+          const chemItems = [
+            { x: room.x - 10, z: room.z, name: "Vial of Catalyst", color: 0xff6600 },
+            { x: room.x, z: room.z + 8, name: "Crystalline Powder", color: 0x00ffff },
+            { x: room.x + 10, z: room.z, name: "Luminescent Gel", color: 0x88ff00 },
+          ];
+
+          for (const item of chemItems) {
+            const itemGeom = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+            const itemMat = new THREE.MeshStandardMaterial({ 
+              color: item.color,
+              emissive: item.color,
+              emissiveIntensity: 0.4,
+              metalness: 0.3,
+              roughness: 0.4
+            });
+            const itemMesh = new THREE.Mesh(itemGeom, itemMat);
+            itemMesh.position.set(item.x, 0.5, item.z);
+            itemMesh.castShadow = true;
+            itemMesh.receiveShadow = true;
+            itemMesh.userData = { type: 'brewingItem', name: item.name, fuelValue: 15 };
+            scene.add(itemMesh);
+          }
+        } else if (room.name === "Anomaly Zone") {
+          // Add anomaly/glitch effects - glowing floating orb (not an entity)
+          const anomalyGeom = new THREE.SphereGeometry(1.5, 16, 16);
+          const anomalyMat = new THREE.MeshStandardMaterial({ 
+            color: 0xff0088,
+            emissive: 0xff0088,
+            emissiveIntensity: 0.8,
+            metalness: 0.9,
+            roughness: 0.1
+          });
+          const anomaly = new THREE.Mesh(anomalyGeom, anomalyMat);
+          anomaly.position.set(room.x, 2.5, room.z);
+          anomaly.castShadow = true;
+          anomaly.receiveShadow = true;
+          anomaly.userData = { type: 'anomaly', rotationSpeed: 0.01 };
+          scene.add(anomaly);
+          
+          // Add glow effect around anomaly
+          const glowGeom = new THREE.SphereGeometry(2.5, 16, 16);
+          const glowMat = new THREE.MeshStandardMaterial({ 
+            color: 0xff0088,
+            emissive: 0xff0088,
+            emissiveIntensity: 0.3,
+            transparent: true,
+            opacity: 0.3,
+            metalness: 0.5,
+            roughness: 0.5
+          });
+          const glow = new THREE.Mesh(glowGeom, glowMat);
+          glow.position.set(room.x, 2.5, room.z);
+          scene.add(glow);
+        } else if (room.name === "Ancient Vault") {
+          // Add sealed doors and treasure
+          const vaultDoorGeom = new THREE.BoxGeometry(3, 4, 0.3);
+          const vaultDoorMat = new THREE.MeshStandardMaterial({ 
+            color: 0x8b7355,
+            metalness: 0.7,
+            roughness: 0.3
+          });
+          const vaultDoor = new THREE.Mesh(vaultDoorGeom, vaultDoorMat);
+          vaultDoor.position.set(room.x, 2, room.z - 8);
+          vaultDoor.castShadow = true;
+          vaultDoor.receiveShadow = true;
+          vaultDoor.userData = { type: 'vaultDoor', isLocked: true, requiredFuel: 50 };
+          scene.add(vaultDoor);
+
+          // Add treasure inside (fuel canisters)
+          const treasureItems = [
+            { x: room.x - 6, z: room.z },
+            { x: room.x, z: room.z },
+            { x: room.x + 6, z: room.z },
+          ];
+
+          for (const treasure of treasureItems) {
+            const treasureGeom = new THREE.CylinderGeometry(0.8, 0.8, 1.5, 8);
+            const treasureMat = new THREE.MeshStandardMaterial({ 
+              color: 0xffd700,
+              emissive: 0xffaa00,
+              emissiveIntensity: 0.4,
+              metalness: 0.8,
+              roughness: 0.2
+            });
+            const treasureMesh = new THREE.Mesh(treasureGeom, treasureMat);
+            treasureMesh.position.set(treasure.x, 1, treasure.z);
+            treasureMesh.castShadow = true;
+            treasureMesh.receiveShadow = true;
+            treasureMesh.userData = { type: 'fuelCanister', fuelValue: 30, hidden: true };
+            scene.add(treasureMesh);
+          }
+        }
       }
 
       // Create hallways connecting all rooms (walkable, no teleporting)
@@ -282,6 +528,220 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         minZ: stair.startZ + (stair.stepCount * stair.stepDepth) - stair.stepWidth / 2 - 2, 
         maxZ: stair.startZ + (stair.stepCount * stair.stepDepth) + stair.stepWidth / 2 + 2 
       });
+
+      // Return staircase from Racing Platform back down to main station
+      const returnStairZ = stair.startZ + (stair.stepCount * stair.stepDepth) + 15;
+      
+      for (let i = 0; i < stair.stepCount; i++) {
+        const stepX = stair.startX + 5; // Offset to side
+        const stepZ = returnStairZ - (i * stair.stepDepth);
+        const stepY = (stair.stepCount - i) * stair.stepHeight + (stair.stepHeight / 2);
+        
+        const step = new THREE.Mesh(new THREE.BoxGeometry(stair.stepWidth, stair.stepHeight, stair.stepDepth), stairMaterial);
+        step.position.set(stepX, stepY, stepZ);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        scene.add(step);
+        
+        // Add collision box for return stairs
+        solids.push({ 
+          minX: stepX - stair.stepWidth / 2, 
+          maxX: stepX + stair.stepWidth / 2, 
+          minZ: stepZ - stair.stepDepth / 2, 
+          maxZ: stepZ + stair.stepDepth / 2 
+        });
+      }
+      
+      // Platform at bottom of return stairs (links back to main station)
+      const returnPlatform = new THREE.Mesh(
+        new THREE.BoxGeometry(stair.stepWidth + 4, 1, stair.stepWidth + 4),
+        stairMaterial
+      );
+      returnPlatform.position.set(stair.startX + 5, 0.5, returnStairZ);
+      returnPlatform.castShadow = true;
+      returnPlatform.receiveShadow = true;
+      scene.add(returnPlatform);
+      
+      solids.push({ 
+        minX: stair.startX + 5 - stair.stepWidth / 2 - 2, 
+        maxX: stair.startX + 5 + stair.stepWidth / 2 + 2, 
+        minZ: returnStairZ - stair.stepWidth / 2 - 2, 
+        maxZ: returnStairZ + stair.stepWidth / 2 + 2 
+      });
+
+      // Add Security/Camera Room (visible room with cameras and monitoring)
+      const securityRoom = {
+        name: "Security Room",
+        x: -50,
+        z: 0,
+        w: 20,
+        h: 18
+      };
+      
+      const secHalfW = securityRoom.w / 2;
+      const secHalfH = securityRoom.h / 2;
+      
+      // Security room walls
+      addWall(securityRoom.w, 1, securityRoom.x, securityRoom.z - secHalfH);
+      addWall(securityRoom.w, 1, securityRoom.x, securityRoom.z + secHalfH);
+      addWall(1, securityRoom.h, securityRoom.x - secHalfW, securityRoom.z);
+      
+      // East wall with door gap for security room
+      const secDoorGap = 3;
+      const secWallSeg1 = secHalfH - secDoorGap;
+      const secWallSeg2 = secHalfH - secDoorGap;
+      addWall(1, secWallSeg1, securityRoom.x + secHalfW, securityRoom.z - secWallSeg1 / 2 - secDoorGap);
+      addWall(1, secWallSeg2, securityRoom.x + secHalfW, securityRoom.z + secWallSeg2 / 2 + secDoorGap);
+      
+      solids.push({ 
+        minX: securityRoom.x - secHalfW, 
+        maxX: securityRoom.x + secHalfW, 
+        minZ: securityRoom.z - secHalfH, 
+        maxZ: securityRoom.z + secHalfH 
+      });
+      
+      // Add security door (green door)
+      const secDoor = new THREE.Mesh(
+        new THREE.BoxGeometry(3, 4, 0.2),
+        new THREE.MeshStandardMaterial({ 
+          color: 0x00ff00,
+          emissive: 0x00ff00,
+          emissiveIntensity: 1.0,
+          metalness: 0.3,
+          roughness: 0.2
+        })
+      );
+      secDoor.position.set(securityRoom.x - secHalfW - 1.5, 2, securityRoom.z);
+      secDoor.castShadow = true;
+      secDoor.receiveShadow = true;
+      secDoor.userData = { type: 'door', label: '📹 Security Room - Cameras & Monitoring - Press E', isOpen: false };
+      scene.add(secDoor);
+      
+      // Add green light at security door
+      const secLight = new THREE.PointLight(0x00ff00, 1.5, 20);
+      secLight.position.set(securityRoom.x - secHalfW - 1.5, 2.5, securityRoom.z);
+      scene.add(secLight);
+      
+      clickables.push(secDoor);
+      
+      // Add monitoring stations with screens
+      const monitorStations = [
+        { x: securityRoom.x - 6, z: securityRoom.z - 6 },
+        { x: securityRoom.x + 6, z: securityRoom.z - 6 },
+        { x: securityRoom.x - 6, z: securityRoom.z + 6 },
+        { x: securityRoom.x + 6, z: securityRoom.z + 6 },
+      ];
+      
+      for (const station of monitorStations) {
+        // Monitor desk
+        const deskGeom = new THREE.BoxGeometry(3, 1, 2);
+        const deskMat = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, metalness: 0.3, roughness: 0.6 });
+        const desk = new THREE.Mesh(deskGeom, deskMat);
+        desk.position.set(station.x, 0.5, station.z);
+        desk.castShadow = true;
+        desk.receiveShadow = true;
+        scene.add(desk);
+        
+        // Monitor screen
+        const screenGeom = new THREE.BoxGeometry(2.5, 1.8, 0.2);
+        const screenMat = new THREE.MeshStandardMaterial({ 
+          color: 0x001100,
+          emissive: 0x00ff00,
+          emissiveIntensity: 0.3,
+          metalness: 0.6,
+          roughness: 0.2
+        });
+        const screen = new THREE.Mesh(screenGeom, screenMat);
+        screen.position.set(station.x, 1.5, station.z - 0.5);
+        screen.castShadow = true;
+        scene.add(screen);
+        
+        // Add glowing camera indicator
+        const cameraLight = new THREE.PointLight(0x00ff00, 1, 10);
+        cameraLight.position.set(station.x, 2.2, station.z);
+        scene.add(cameraLight);
+      }
+
+      // Add Ventilation Shaft (crawlable vent system)
+      const ventShaft = {
+        startX: 50,
+        startZ: 50,
+        endX: 80,
+        endZ: -30,
+        width: 1.5,
+        height: 1.5
+      };
+      
+      // Vent entrance (grated opening)
+      const ventEntranceGeom = new THREE.BoxGeometry(ventShaft.width + 0.1, ventShaft.height + 0.1, 0.3);
+      const ventMat = new THREE.MeshStandardMaterial({ 
+        color: 0x888888,
+        metalness: 0.7,
+        roughness: 0.4
+      });
+      const ventEntrance = new THREE.Mesh(ventEntranceGeom, ventMat);
+      ventEntrance.position.set(ventShaft.startX, 1, ventShaft.startZ);
+      ventEntrance.castShadow = true;
+      scene.add(ventEntrance);
+      
+      // Vent entrance grating (visible)
+      const gratingGeom = new THREE.PlaneGeometry(ventShaft.width, ventShaft.height);
+      const gratingMat = new THREE.MeshStandardMaterial({
+        color: 0x666666,
+        metalness: 0.8,
+        roughness: 0.3,
+        wireframe: false
+      });
+      const grating = new THREE.Mesh(gratingGeom, gratingMat);
+      grating.position.set(ventShaft.startX, 1, ventShaft.startZ + 0.2);
+      scene.add(grating);
+      
+      // Add interaction for vent entrance
+      ventEntrance.userData = { 
+        type: 'door', 
+        label: 'Ventilation Shaft - Press E to crawl through', 
+        isOpen: false,
+        isVent: true
+      };
+      clickables.push(ventEntrance);
+      
+      // Vent tunnel walls (crawlable section)
+      const ventDx = ventShaft.endX - ventShaft.startX;
+      const ventDz = ventShaft.endZ - ventShaft.startZ;
+      const ventLen = Math.hypot(ventDx, ventDz);
+      const ventMidX = (ventShaft.startX + ventShaft.endX) / 2;
+      const ventMidZ = (ventShaft.startZ + ventShaft.endZ) / 2;
+      
+      // Top of vent
+      const ventTopGeom = new THREE.BoxGeometry(ventLen, 0.1, ventShaft.width);
+      const ventTop = new THREE.Mesh(ventTopGeom, ventMat);
+      ventTop.position.set(ventMidX, 1.75, ventMidZ);
+      ventTop.rotation.z = Math.atan2(ventDz, ventDx);
+      ventTop.castShadow = true;
+      scene.add(ventTop);
+      
+      // Bottom of vent
+      const ventBottom = new THREE.Mesh(ventTopGeom, ventMat);
+      ventBottom.position.set(ventMidX, 0.25, ventMidZ);
+      ventBottom.rotation.z = Math.atan2(ventDz, ventDx);
+      ventBottom.castShadow = true;
+      scene.add(ventBottom);
+      
+      // Add vent exit
+      const ventExitGeom = new THREE.BoxGeometry(ventShaft.width + 0.1, ventShaft.height + 0.1, 0.3);
+      const ventExit = new THREE.Mesh(ventExitGeom, ventMat);
+      ventExit.position.set(ventShaft.endX, 1, ventShaft.endZ);
+      ventExit.castShadow = true;
+      scene.add(ventExit);
+      
+      ventExit.userData = { 
+        type: 'door', 
+        label: 'Vent Exit - Leads to Anomaly Zone', 
+        isVent: true,
+        targetX: -50,
+        targetZ: 80
+      };
+      clickables.push(ventExit);
 
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), metal);
       ceiling.rotation.x = Math.PI / 2;
@@ -482,7 +942,20 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
       let messageText = "";
       let messageTime = 0;
       let exited = false;
-      const player = { x: 0, z: HALF - 4.5, yaw: 0, health: MAX_HEALTH, kills: 0, isDamaged: false, damageTime: 0 };
+      const player = { 
+        x: 0, 
+        z: HALF - 4.5, 
+        yaw: 0, 
+        health: MAX_HEALTH, 
+        kills: 0, 
+        isDamaged: false, 
+        damageTime: 0,
+        // Inventory system (5 slots for items)
+        inventory: [],
+        maxInventory: 5,
+        fuel: 0,
+        maxFuel: 100
+      };
       let prevKeys = new Set();
       let dragging = false;
 
@@ -634,6 +1107,47 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
             if (!blockedBy(solids, player.x, nextZ, PLAYER_RADIUS)) player.z = nextZ;
           }
 
+          // Check for item collection (brewing items, fuel, treasures)
+          scene.traverse((mesh) => {
+            if (mesh.userData.type === 'brewingItem' || mesh.userData.type === 'fuelCanister') {
+              const distance = Math.hypot(player.x - mesh.position.x, player.z - mesh.position.z);
+              if (distance < 2 && player.inventory.length < player.maxInventory) {
+                // Collect item
+                player.inventory.push({ name: mesh.userData.name, fuelValue: mesh.userData.fuelValue });
+                showMessage(`📦 Collected: ${mesh.userData.name}`);
+                scene.remove(mesh);
+              }
+            }
+
+            // Anomaly rotation effect (just visual floating orb)
+            if (mesh.userData.type === 'anomaly') {
+              mesh.rotation.x += mesh.userData.rotationSpeed;
+              mesh.rotation.y += mesh.userData.rotationSpeed;
+            }
+
+            // Door animations and interactions
+            if (mesh.userData.type === 'door') {
+              const distance = Math.hypot(player.x - mesh.position.x, player.z - mesh.position.z);
+              if (distance < 5 && mesh.userData.isLocked) {
+                mesh.userData.label = `Locked - Need ${mesh.userData.requiredFuel} fuel to open`;
+              }
+              // Swing door animation
+              if (mesh.userData.isOpening) {
+                mesh.userData.swingAngle = Math.min(mesh.userData.swingAngle + dt * 2, Math.PI / 2);
+                mesh.rotation.y = mesh.userData.swingAngle;
+              }
+            }
+
+            // Vault door lock check
+            if (mesh.userData.type === 'vaultDoor') {
+              if (!mesh.userData.isLocked && mesh.userData.vaultOpen) {
+                // Door swings open
+                mesh.userData.openAngle = Math.min((mesh.userData.openAngle || 0) + dt * 2, Math.PI / 2);
+                mesh.rotation.y = mesh.userData.openAngle;
+              }
+            }
+          });
+
           const candidates = [
             ...consoles.map((c) => ({ x: c.x, z: c.z, range: INTERACT_RANGE, label: `Press E to play ${c.title}`, act: c.action })),
             { x: CRATE.x, z: CRATE.z, range: INTERACT_RANGE, label: "Press E to look at the crate", act: () => showMessage(CRATE_MESSAGE) },
@@ -662,6 +1176,12 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
               label: `Press E to talk to ${npc.member.name}`,
               act: () => talk(npc, index),
             })),
+            // Add door interactions (from clickables)
+            { x: -80, z: 50, range: INTERACT_RANGE, label: "Press E - Secret Brewing Lab (Yellow Door)", act: () => showMessage("Opening secret brewing lab...") },
+            { x: -50, z: 80, range: INTERACT_RANGE, label: "Press E - WARNING: Anomaly Zone (Yellow Door)", act: () => showMessage("Entering anomaly zone...") },
+            { x: 80, z: 50, range: INTERACT_RANGE, label: "Press E - Ancient Vault (Yellow Door)", act: () => showMessage("Opening ancient vault...") },
+            { x: -50, z: 0, range: INTERACT_RANGE, label: "Press E - Security Room (Green Door)", act: () => showMessage("Entering security room...") },
+            { x: 50, z: 50, range: INTERACT_RANGE, label: "Press E - Ventilation Shaft", act: () => { player.x = 80; player.z = -30; showMessage("Crawled through ventilation shaft!"); } },
           ];
           let best = null;
           let bestDistance = Infinity;
@@ -677,7 +1197,10 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
           messageTime = Math.max(0, messageTime - dt);
           if (messageTime > 0) hud.textContent = messageText;
           else if (best) hud.textContent = best.label;
-          else hud.textContent = `Pavin Station · Health ${player.health}/${MAX_HEALTH} · Kills ${player.kills} · Coins ${wallet.coins} · WASD move · arrows or drag to look · E to interact`;
+          else {
+            const inventoryText = player.inventory.length > 0 ? ` · Inventory (${player.inventory.length}/${player.maxInventory})` : '';
+            hud.textContent = `Pavin Station · Health ${player.health}/${MAX_HEALTH} · Kills ${player.kills} · Coins ${wallet.coins} · Fuel ${player.fuel}/${player.maxFuel}${inventoryText} · WASD move · arrows or drag to look · E to interact`;
+          }
         }
 
         const fwdX = -Math.sin(player.yaw);
@@ -723,6 +1246,22 @@ export function stationDefinition(onExit, onLaunch, { docked = false, skipCutsce
         raycaster.setFromCamera(pointer, camera);
         const hit = raycaster.intersectObjects(clickables, true)[0];
         let node = hit?.object;
+        
+        // Handle door interactions
+        if (node && node.userData.type === 'door') {
+          if (node.userData.isVent) {
+            showMessage(`Crawling through ventilation shaft...`);
+            if (node.userData.targetX !== undefined) {
+              player.x = node.userData.targetX;
+              player.z = node.userData.targetZ;
+              showMessage(`Exited ventilation shaft!`);
+            }
+          } else {
+            showMessage(`${node.userData.label}`);
+          }
+          return;
+        }
+        
         while (node && !node.userData.action) node = node.parent;
         node?.userData.action();
       };
